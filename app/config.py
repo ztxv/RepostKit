@@ -7,7 +7,6 @@ Telegram — see ``app.services.settings``.
 
 from __future__ import annotations
 
-import ipaddress
 import re
 from datetime import date
 from pathlib import Path
@@ -79,14 +78,6 @@ class Config(BaseSettings):
             return None  # an empty MINI_APP_PUBLIC_URL= line means "not set"
         value = value.strip()
         parts = urlsplit(value)
-        if _is_local_host(parts.hostname):
-            raise ValueError(
-                "is a local address, but Telegram needs the PUBLIC https:// address of your "
-                "tunnel (for example https://abc-123.trycloudflare.com). Leave "
-                "MINI_APP_PUBLIC_URL empty, start the tunnel pointing at "
-                "http://127.0.0.1:8080, then paste the https address it prints here "
-                "(see docs/MINI_APP.md)"
-            )
         if parts.scheme != "https" or not parts.hostname:
             raise ValueError(
                 "must be a public https:// URL (Telegram only opens Mini Apps over HTTPS), "
@@ -228,20 +219,6 @@ class Config(BaseSettings):
         if self.instagram_access_token:
             values.append(self.instagram_access_token.get_secret_value())
         return values
-
-
-def _is_local_host(host: str | None) -> bool:
-    """True for addresses only this machine or network can reach (Telegram can't)."""
-    if not host:
-        return False
-    host = host.strip("[]").lower()
-    if host == "localhost" or host.endswith((".localhost", ".local")):
-        return True
-    try:
-        ip = ipaddress.ip_address(host)
-    except ValueError:
-        return False
-    return ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_unspecified
 
 
 def parse_owner_ids(raw: str) -> frozenset[int]:

@@ -39,3 +39,8 @@ data-dev/
 frontend/node_modules/
 frontend/test-results/
 frontend/playwright-report/
+
+# Extra safety
+node_modules/
+cloudflared*
+data-dev/
