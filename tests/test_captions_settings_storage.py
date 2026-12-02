@@ -276,3 +276,25 @@ async def test_delete_refuses_paths_outside_data_dir(repos, storage, tmp_path):
     item = await create_item(repos, original_path="../victim.txt")
     storage.delete_item_files(item)
     assert victim.exists()
+
+
+async def test_interrupted_discard_is_completed(repos, settings, storage):
+    from app.database import MediaStatus
+    from app.services.storage import CleanupService
+    from tests.conftest import create_item
+
+    keep = storage.originals / "keep.mp4"
+    keep.write_bytes(b"k")
+    gone = storage.originals / "gone.mp4"
+    gone.write_bytes(b"g")
+    kept = await create_item(repos, source_id="1", original_path=storage.rel(keep))
+    item = await create_item(repos, source_id="2", original_path=storage.rel(gone))
+    # Simulate a crash after the state change but before the files were deleted.
+    await repos.media.transition(item.id, MediaStatus.DISCARDED)
+    cleanup = CleanupService(storage, repos.media, repos.events, settings)
+    assert await cleanup.finish_interrupted_discards() == 1
+    assert not gone.exists() and keep.exists()
+    fresh = await repos.media.require(item.id)
+    assert fresh.files_deleted and fresh.original_path is None
+    assert (await repos.media.require(kept.id)).media_status == MediaStatus.PENDING_REVIEW
+    assert await cleanup.finish_interrupted_discards() == 0

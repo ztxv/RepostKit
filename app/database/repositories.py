@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 from collections.abc import Iterable
 from datetime import datetime
 from typing import Any
@@ -10,13 +11,17 @@ from typing import Any
 from app.database.db import Database, Tx
 from app.database.models import (
     ACTIVE_JOB_STATUSES,
+    OPEN_PUBLICATION_STATUSES,
     CaptionPreset,
+    ChatMessage,
     Event,
     HashtagGroup,
     Job,
     JobStatus,
     MediaItem,
     MediaStatus,
+    Publication,
+    PublicationStatus,
     check_transition,
 )
 from app.utils.timeutil import now_iso, to_iso
@@ -52,6 +57,7 @@ _MEDIA_COLUMNS = {
     "status",
     "saved",
     "job_id",
+    "media_count",
 }
 
 
@@ -377,6 +383,13 @@ class MediaRepository:
         )
         return [MediaItem.from_row(r) for r in rows]
 
+    async def discarded_with_files(self) -> list[MediaItem]:
+        """Discarded items whose file deletion never completed (e.g. interrupted by a crash)."""
+        rows = await self.db.fetchall(
+            "SELECT * FROM media_items WHERE status = 'DISCARDED' AND files_deleted = 0"
+        )
+        return [MediaItem.from_row(r) for r in rows]
+
     async def referenced_paths(self) -> set[str]:
         rows = await self.db.fetchall(
             "SELECT original_path, preview_path, thumbnail_path FROM media_items"
@@ -675,3 +688,258 @@ class EventRepository:
             "(SELECT id FROM events ORDER BY id DESC LIMIT 1 OFFSET ?)",
             (keep,),
         )
+
+
+_OPEN_PUB = tuple(sorted(s.value for s in OPEN_PUBLICATION_STATUSES))
+_TERMINAL_PUB = (PublicationStatus.PUBLISHED.value, PublicationStatus.FAILED.value)
+
+
+class OpenPublicationExists(Exception):
+    """A video already has an unfinished or unresolved publication."""
+
+    def __init__(self, existing: Publication | None) -> None:
+        super().__init__("this video already has a publication in progress")
+        self.existing = existing
+
+
+class PublicationRepository:
+    """Instagram (and future) publications. Each row is one publish attempt of one video."""
+
+    def __init__(self, db: Database) -> None:
+        self.db = db
+
+    async def get(self, pub_id: int) -> Publication | None:
+        row = await self.db.fetchone("SELECT * FROM publications WHERE id = ?", (pub_id,))
+        return Publication.from_row(row) if row else None
+
+    async def require(self, pub_id: int) -> Publication:
+        pub = await self.get(pub_id)
+        if pub is None:
+            raise NotFound(f"publication {pub_id} not found")
+        return pub
+
+    async def create(
+        self,
+        media_id: int,
+        *,
+        caption: str,
+        target: str = "instagram",
+        account_id: str | None = None,
+        account_name: str | None = None,
+        chat_id: int | None = None,
+    ) -> Publication:
+        """Insert a PREPARING row. Raises OpenPublicationExists if one is already open.
+
+        The partial unique index ``idx_publications_one_open`` makes this check atomic even
+        when two button presses race each other.
+        """
+        now = now_iso()
+        try:
+            cur = await self.db.execute(
+                "INSERT INTO publications (media_id, target, account_id, account_name, status, "
+                "caption, chat_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                (
+                    media_id,
+                    target,
+                    account_id,
+                    account_name,
+                    PublicationStatus.PREPARING.value,
+                    caption,
+                    chat_id,
+                    now,
+                    now,
+                ),
+            )
+        except sqlite3.IntegrityError:
+            raise OpenPublicationExists(await self.open_for(media_id, target)) from None
+        return await self.require(int(cur.lastrowid))  # type: ignore[arg-type]
+
+    async def update(self, pub_id: int, **values: Any) -> Publication:
+        if "status" in values:
+            values["status"] = PublicationStatus(values["status"]).value
+            if values["status"] in _TERMINAL_PUB:
+                values.setdefault("finished_at", now_iso())
+            else:
+                values.setdefault("finished_at", None)
+        values["updated_at"] = now_iso()
+        sets = ",".join(f"{k} = ?" for k in values)
+        await self.db.execute(
+            f"UPDATE publications SET {sets} WHERE id = ?", (*values.values(), pub_id)
+        )
+        return await self.require(pub_id)
+
+    async def transition(
+        self, pub_id: int, expected: Iterable[str], target: PublicationStatus, **values: Any
+    ) -> Publication | None:
+        """Compare-and-set: change status only if it is still one of ``expected``.
+
+        Returns the updated row, or None if another caller changed it first.
+        """
+        expected = [PublicationStatus(e).value for e in expected]
+        values["status"] = target.value
+        values["updated_at"] = now_iso()
+        if target.value in _TERMINAL_PUB:
+            values.setdefault("finished_at", now_iso())
+        sets = ",".join(f"{k} = ?" for k in values)
+        cur = await self.db.execute(
+            f"UPDATE publications SET {sets} WHERE id = ? "
+            f"AND status IN ({_placeholders(expected)})",
+            (*values.values(), pub_id, *expected),
+        )
+        return await self.get(pub_id) if cur.rowcount == 1 else None
+
+    async def open_for(self, media_id: int, target: str = "instagram") -> Publication | None:
+        row = await self.db.fetchone(
+            "SELECT * FROM publications WHERE media_id = ? AND target = ? "
+            f"AND status IN ({_placeholders(_OPEN_PUB)}) ORDER BY id DESC LIMIT 1",
+            (media_id, target, *_OPEN_PUB),
+        )
+        return Publication.from_row(row) if row else None
+
+    async def latest_for(self, media_id: int, target: str = "instagram") -> Publication | None:
+        row = await self.db.fetchone(
+            "SELECT * FROM publications WHERE media_id = ? AND target = ? ORDER BY id DESC LIMIT 1",
+            (media_id, target),
+        )
+        return Publication.from_row(row) if row else None
+
+    async def published_for(self, media_id: int, target: str = "instagram") -> Publication | None:
+        row = await self.db.fetchone(
+            "SELECT * FROM publications WHERE media_id = ? AND target = ? "
+            "AND status = 'PUBLISHED' ORDER BY id DESC LIMIT 1",
+            (media_id, target),
+        )
+        return Publication.from_row(row) if row else None
+
+    async def media_ids_with_open(self) -> set[int]:
+        rows = await self.db.fetchall(
+            "SELECT DISTINCT media_id FROM publications "
+            f"WHERE status IN ({_placeholders(_OPEN_PUB)})",
+            _OPEN_PUB,
+        )
+        return {int(r[0]) for r in rows}
+
+    async def list_by_status(
+        self, statuses: Iterable[str], limit: int = 10, offset: int = 0
+    ) -> list[Publication]:
+        statuses = list(statuses)
+        rows = await self.db.fetchall(
+            f"SELECT * FROM publications WHERE status IN ({_placeholders(statuses)}) "
+            "ORDER BY id DESC LIMIT ? OFFSET ?",
+            (*statuses, limit, offset),
+        )
+        return [Publication.from_row(r) for r in rows]
+
+    async def count_by_status(self, statuses: Iterable[str]) -> int:
+        statuses = list(statuses)
+        return int(
+            await self.db.scalar(
+                f"SELECT COUNT(*) FROM publications WHERE status IN ({_placeholders(statuses)})",
+                statuses,
+            )
+            or 0
+        )
+
+    async def last_published(self) -> Publication | None:
+        row = await self.db.fetchone(
+            "SELECT * FROM publications WHERE status = 'PUBLISHED' "
+            "ORDER BY published_at DESC, id DESC LIMIT 1"
+        )
+        return Publication.from_row(row) if row else None
+
+
+class ChatMessageRepository:
+    """Telegram messages RepostKit may tidy up later. Rows never own media or records."""
+
+    def __init__(self, db: Database) -> None:
+        self.db = db
+
+    async def record(
+        self,
+        chat_id: int,
+        message_id: int,
+        kind: str = "bot",
+        *,
+        media_id: int | None = None,
+        job_id: int | None = None,
+        delete_at: datetime | None = None,
+    ) -> None:
+        """Insert or re-tag a message. Re-tagging keeps the original send time."""
+        await self.db.execute(
+            "INSERT INTO chat_messages (chat_id, message_id, kind, media_id, job_id, sent_at, "
+            "delete_at) VALUES (?,?,?,?,?,?,?) ON CONFLICT(chat_id, message_id) DO UPDATE SET "
+            "kind = excluded.kind, media_id = COALESCE(excluded.media_id, media_id), "
+            "job_id = COALESCE(excluded.job_id, job_id), "
+            "delete_at = COALESCE(excluded.delete_at, delete_at)",
+            (
+                chat_id,
+                message_id,
+                kind,
+                media_id,
+                job_id,
+                now_iso(),
+                to_iso(delete_at) if delete_at else None,
+            ),
+        )
+
+    async def get(self, chat_id: int, message_id: int) -> ChatMessage | None:
+        row = await self.db.fetchone(
+            "SELECT * FROM chat_messages WHERE chat_id = ? AND message_id = ?",
+            (chat_id, message_id),
+        )
+        return ChatMessage.from_row(row) if row else None
+
+    async def due(self, now: datetime, limit: int = 100) -> list[ChatMessage]:
+        rows = await self.db.fetchall(
+            "SELECT * FROM chat_messages WHERE deleted_at IS NULL AND delete_at IS NOT NULL "
+            "AND delete_at <= ? ORDER BY delete_at LIMIT ?",
+            (to_iso(now), limit),
+        )
+        return [ChatMessage.from_row(r) for r in rows]
+
+    async def live(
+        self,
+        kinds: Iterable[str] | None = None,
+        *,
+        sent_after: datetime | None = None,
+        sent_before: datetime | None = None,
+        chat_id: int | None = None,
+        limit: int = 1000,
+    ) -> list[ChatMessage]:
+        clauses = ["deleted_at IS NULL"]
+        params: list[Any] = []
+        if kinds is not None:
+            kinds = list(kinds)
+            clauses.append(f"kind IN ({_placeholders(kinds)})")
+            params.extend(kinds)
+        if sent_after is not None:
+            clauses.append("sent_at > ?")
+            params.append(to_iso(sent_after))
+        if sent_before is not None:
+            clauses.append("sent_at <= ?")
+            params.append(to_iso(sent_before))
+        if chat_id is not None:
+            clauses.append("chat_id = ?")
+            params.append(chat_id)
+        rows = await self.db.fetchall(
+            f"SELECT * FROM chat_messages WHERE {' AND '.join(clauses)} ORDER BY id LIMIT ?",
+            (*params, limit),
+        )
+        return [ChatMessage.from_row(r) for r in rows]
+
+    async def mark_deleted(self, chat_id: int, message_id: int) -> None:
+        await self.db.execute(
+            "UPDATE chat_messages SET deleted_at = ?, delete_at = NULL "
+            "WHERE chat_id = ? AND message_id = ?",
+            (now_iso(), chat_id, message_id),
+        )
+
+    async def counts(self) -> dict[str, int]:
+        rows = await self.db.fetchall(
+            "SELECT kind, COUNT(*) FROM chat_messages WHERE deleted_at IS NULL GROUP BY kind"
+        )
+        return {r[0]: int(r[1]) for r in rows}
+
+    async def prune(self, older_than: datetime) -> None:
+        """Forget rows Telegram no longer lets a bot delete anyway (older than 48 h)."""
+        await self.db.execute("DELETE FROM chat_messages WHERE sent_at < ?", (to_iso(older_than),))

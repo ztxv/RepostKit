@@ -35,7 +35,7 @@ class ErrorCode(StrEnum):
 TRANSIENT_CODES = frozenset({ErrorCode.NETWORK, ErrorCode.TIMEOUT, ErrorCode.RATE_LIMITED})
 
 ERROR_MESSAGES: dict[ErrorCode, str] = {
-    ErrorCode.UNSUPPORTED: "This link isn't a supported TikTok or Instagram video.",
+    ErrorCode.UNSUPPORTED: "This link isn't a supported TikTok, Instagram or X (Twitter) video.",
     ErrorCode.UNSAFE_URL: "This link was blocked by RepostKit's URL safety checks.",
     ErrorCode.NETWORK: "Network problem while contacting the platform.",
     ErrorCode.TIMEOUT: "The download took too long and was stopped.",
@@ -53,7 +53,7 @@ ERROR_MESSAGES: dict[ErrorCode, str] = {
 
 
 class UnsupportedUrl(Exception):
-    """The text is not a supported (or recognisable) TikTok/Instagram video URL."""
+    """The text is not a supported (or recognisable) TikTok/Instagram/X video URL."""
 
 
 class UnsafeUrl(Exception):
@@ -118,6 +118,8 @@ class PlatformAdapter(ABC):
     emoji: str
     hosts: frozenset[str]
     short_hosts: frozenset[str] = frozenset()
+    # True for general-purpose shorteners (t.co) that may lead to another supported platform.
+    generic_shortener: bool = False
 
     @abstractmethod
     def parse(self, host: str, path: str, original_url: str) -> ParsedLink:

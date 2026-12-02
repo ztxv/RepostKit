@@ -9,9 +9,11 @@ from app.config import Config
 from app.database import Repositories
 from app.downloaders import LinkParser
 from app.services.captions import CaptionService
+from app.services.chat_cleanup import ChatCleanupService
 from app.services.diagnostics import DiagnosticsService
 from app.services.downloads import DownloadService
 from app.services.media import MediaTools
+from app.services.publishing import PublishingService
 from app.services.queue import QueueService
 from app.services.settings import SettingsService
 from app.services.storage import CleanupService, Storage
@@ -33,6 +35,8 @@ class AppContext:
     cleanup: CleanupService
     downloads: DownloadService
     diagnostics: DiagnosticsService
+    publishing: PublishingService
+    chat: ChatCleanupService
     presenter: Presenter = field(init=False)
 
     @property

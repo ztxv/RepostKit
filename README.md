@@ -1,4 +1,4 @@
-# RepostKit v1
+# RepostKit v1.1
 
 **Discover. Collect. Approve. Publish.**
 
@@ -7,10 +7,11 @@
 ![Docker](https://img.shields.io/badge/docker-ready-2496ED)
 ![License: MIT](https://img.shields.io/badge/license-MIT-green)
 
-RepostKit v1 is a lightweight, open-source, self-hosted Telegram bot for content curators,
-meme pages and social media operators. Share a TikTok or Instagram link with your bot and
-it downloads the video, keeps the original safely on your machine, and gives you a clean
-Telegram interface to review, caption, queue and retrieve it when you're ready to post.
+RepostKit is a lightweight, open-source, self-hosted Telegram bot for content curators,
+meme pages and social media operators. Share a TikTok, Instagram or X (Twitter) link with
+your bot and it downloads the video, keeps the original safely on your machine, and gives
+you a clean Telegram interface to review, caption, queue and retrieve it — and, optionally,
+publish it to Instagram as a Reel through Meta's official API when *you* confirm it.
 
 > RepostKit is for content you own or are authorised to download and redistribute. It does
 > not bypass private accounts, logins, DRM or download restrictions.
@@ -28,6 +29,7 @@ Telegram interface to review, caption, queue and retrieve it when you're ready t
 - [Configuration reference](#configuration-reference)
 - [Commands](#commands)
 - [Workflows](#workflows)
+- [Instagram publishing](#instagram-publishing) · [Notifications & chat cleanup](#notifications-and-chat-cleanup)
 - [Diagnostics](#diagnostics)
 - [Updating dependencies](#updating-dependencies)
 - [Architecture](#architecture)
@@ -36,8 +38,8 @@ Telegram interface to review, caption, queue and retrieve it when you're ready t
 - [Roadmap](#roadmap) · [Contributing](#contributing) · [License](#license)
 
 Detailed guides: [Setup](docs/SETUP.md) · [Architecture](docs/ARCHITECTURE.md) ·
-[Troubleshooting](docs/TROUBLESHOOTING.md) · [Instagram publishing (planned)](docs/INSTAGRAM_PUBLISHING.md) ·
-[Roadmap](docs/ROADMAP.md)
+[Troubleshooting](docs/TROUBLESHOOTING.md) · [Instagram publishing](docs/INSTAGRAM_PUBLISHING.md) ·
+[Roadmap](docs/ROADMAP.md) · [Changelog](CHANGELOG.md)
 
 ## Why RepostKit
 
@@ -45,12 +47,12 @@ The usual workflow for reposting a short video is tedious: copy the link, open a
 downloader website, download, find the file, save it to the camera roll, open Instagram,
 prepare the post. RepostKit turns that into:
 
-1. Find a video on TikTok or Instagram.
+1. Find a video on TikTok, Instagram or X.
 2. Tap **Share → Telegram → your RepostKit bot** (or paste the link).
 3. Keep scrolling. RepostKit downloads, validates and stores the video and replies with a
    playable preview and action buttons.
 4. Later, review your collection, approve or queue videos, fix captions, and retrieve the
-   file when you post.
+   file when you post — or tap **📲 Publish to Instagram** and confirm.
 
 Everything happens inside Telegram — no web dashboard, no public server, no port forwarding.
 
@@ -65,6 +67,13 @@ Everything happens inside Telegram — no web dashboard, no public server, no po
 - **Media library** — paginated, filterable by platform and status, sortable by date.
 - **Posting queue** — reorder, plan posting times, get reminders with the video and caption
   ready, mark as published. Reminders survive restarts and are never sent twice.
+- **Instagram publishing (optional, V1.1)** — publish an approved or queued video as a Reel
+  through Meta's official API, after a confirmation that shows the final caption and the
+  destination account. Duplicate-safe (see [Instagram publishing](#instagram-publishing)).
+- **Notification preferences (V1.1)** — choose notify / silent / off per event; progress
+  updates are always quiet.
+- **Chat cleanup (V1.1, opt-in)** — auto-remove short notices and reviewed video cards,
+  replace old dashboards, or tidy the chat on demand. Never deletes videos or records.
 - **Captions** — presets with `{creator}`, `{platform}`, `{source_url}`, `{original_caption}`
   variables, a default or random preset, reusable hashtag groups, per-video overrides and
   one-tap "Get Caption" for copying.
@@ -88,10 +97,16 @@ Everything happens inside Telegram — no web dashboard, no public server, no po
 |-----------|----------------------------------------------------------------------------------|
 | TikTok    | Videos: `tiktok.com/@user/video/…`, `vm.tiktok.com/…`, `vt.tiktok.com/…`, `tiktok.com/t/…`, `m.tiktok.com/v/….html`, embed links |
 | Instagram | Reels and video posts: `/reel/…`, `/reels/…`, `/p/…`, `/tv/…`, `/<user>/reel/…`, `/share/…` links |
+| X (Twitter) | Posts with video or GIF-style video: `x.com/<user>/status/<id>`, `twitter.com/…`, `mobile.`/`m.` variants, `/i/web/status/…`, `/status/<id>/video/<n>`, `t.co/…` short links (resolved safely) |
 
-Not supported: TikTok photo/slideshow posts, Instagram stories, profiles, private or
-login-restricted content you aren't entitled to. The adapter design makes adding X,
-YouTube Shorts or Reddit later a self-contained change (see
+**X posts with several videos:** the first video is collected; the card shows
+**➕ Video 2/3…** buttons to collect the others as separate library items (each with its own
+duplicate check). `…/video/<n>` means the n-th *video* of the post.
+
+Not supported: TikTok photo/slideshow posts, Instagram stories, profiles, X image-only
+posts, Spaces and protected/age-restricted posts (unless your own cookies entitle you), and
+any private or login-restricted content you aren't entitled to. Adding YouTube Shorts or
+Reddit later is a self-contained change (see
 [Architecture](docs/ARCHITECTURE.md#adding-a-platform)).
 
 Extraction is powered by [yt-dlp](https://github.com/yt-dlp/yt-dlp). Platforms change
@@ -109,13 +124,14 @@ System: 🟢 Online
 🕓 Pending review: 7
 📅 Queued videos: 12
 ⭐ Saved videos: 24
-📤 Manually marked as published: 148
+📤 Published: 148
 ⚠️ Failed jobs: 1
 💾 Storage used: 1.2 GB
 
 [🕓 Review Videos (7)] [📅 Posting Queue (12)]
 [📚 Media Library]     [🕘 History]
 [✍️ Caption Presets]   [⚙️ Settings]
+[📲 Instagram]         [🧽 Tidy Chat]
 [🩺 Diagnostics]       [❓ Help]
 ```
 
@@ -259,11 +275,18 @@ Telegram and stored in SQLite.
 | `PROCESSING_TIMEOUT_SECONDS` | `600` | Hard limit for FFmpeg preview encoding. |
 | `FFMPEG_PATH` / `FFPROBE_PATH` | PATH, then `.tools/ffmpeg/bin` | FFmpeg/FFprobe binary or folder, if not on PATH. |
 | `YTDLP_COOKIES_FILE` | — | Netscape cookies file for content requiring *your* login. Treat as a password. |
+| `INSTAGRAM_ACCESS_TOKEN` | — | *Optional.* Meta access token for publishing. Treat as a password. |
+| `INSTAGRAM_USER_ID` | — | *Optional.* Numeric Instagram professional account ID. |
+| `INSTAGRAM_LOGIN_TYPE` | `facebook` | `facebook` (recommended: documented local-file upload) or `instagram`. |
+| `INSTAGRAM_API_VERSION` | `v27.0` | Graph API version. |
+| `INSTAGRAM_TOKEN_EXPIRES_AT` | — | *Optional* `YYYY-MM-DD`; enables expiry warnings for 60-day tokens. |
+| `INSTAGRAM_SHARE_TO_FEED` | `true` | Also show published Reels in the profile grid. |
 
 **Settings in Telegram:** download quality (Original / up to 1080p / up to 720p), preview
 quality (720p / 480p), default caption behaviour (default preset / random preset / none),
-hashtag defaults, time zone, duplicate detection, posting reminders, error notifications,
-retention (7 / 30 / 90 days / indefinitely), automatic cleanup, concurrent downloads (1–4).
+hashtag defaults, time zone, duplicate detection, posting reminders, background error
+alerts, retention (7 / 30 / 90 days / indefinitely), automatic media cleanup, concurrent
+downloads (1–4), **🔔 Notifications** and **🧽 Chat Cleanup** (V1.1).
 
 ## Commands
 
@@ -277,6 +300,8 @@ retention (7 / 30 / 90 days / indefinitely), automatic cleanup, concurrent downl
 | `/captions` | Caption presets and hashtag groups |
 | `/settings` | Preferences and storage |
 | `/health` | Diagnostics |
+| `/instagram` | Instagram publishing status and connection check |
+| `/cleanup` | Tidy up this chat (asks first) |
 | `/help` | Help |
 | `/cancel` | Cancel the current text input |
 
@@ -339,24 +364,94 @@ folder. To receive large originals through Telegram, run a
 3. At the planned time RepostKit sends **"Your next post is ready"** with the video and
    buttons: Retrieve Video, Get Caption, Mark as Published, Reschedule, Skip (moves it to
    the end of the queue).
-4. **You publish manually in Instagram**, then tap **Mark as Published**. RepostKit v1
-   never posts for you and never claims a post happened.
+4. Publish: tap **📲 Publish to Instagram** (if configured) and confirm, or post it yourself
+   in Instagram and tap **Mark as Published**.
 
 Reminders that came due while RepostKit was offline are delivered after it restarts.
+
+**Manual publishing vs. reminders vs. future scheduling:** in V1.1 a planned time only
+sends a reminder. Nothing is ever published without your tap and confirmation.
+Unattended "publish at the scheduled time" is a possible future feature and is **not**
+part of this release.
+
+## Instagram publishing
+
+Optional. RepostKit works fully without any Meta credentials.
+
+1. Set up Meta credentials once — step by step in
+   [docs/INSTAGRAM_PUBLISHING.md](docs/INSTAGRAM_PUBLISHING.md) (Creator or Business account
+   linked to a Facebook Page, a Meta app in Standard Access, a Page access token).
+2. Add `INSTAGRAM_ACCESS_TOKEN` and `INSTAGRAM_USER_ID` to `.env`, restart, open
+   `/instagram` and tap **🔄 Check Connection**.
+3. On an approved or queued video tap **📲 Publish to Instagram**, review the final caption,
+   the destination account and the file, and tap **✅ Publish now**.
+4. A quiet progress message shows *Preparing → Uploading → Processing → Publishing*; the
+   result arrives as a separate message with the post's link.
+
+How it stays safe:
+
+- The stored **original** is uploaded (losslessly re-packaged for Instagram); the compressed
+  Telegram preview is used only if the original isn't Reels-compatible, and you're told.
+- One open publication per video, enforced by the database: repeated taps, timeouts and
+  restarts can't start a second post. A video RepostKit already published is never
+  published again.
+- If the final publish request times out, RepostKit **does not retry**. It marks the
+  attempt **Publication status uncertain** and asks Instagram what happened. Finishing an
+  unconfirmed attempt reuses the same upload, which Instagram can publish only once.
+- A video is marked published only after Instagram confirms it. Failures leave the video
+  in the library/queue unchanged, with the error and a retry button.
+- Connection status: Not configured · Configured but unverified · Connected ·
+  Authentication expired · Unavailable · Operationally verified (a real publish succeeded).
+- Tokens are never shown in Telegram, diagnostics or logs.
+
+## Notifications and chat cleanup
+
+**🔔 Settings → Notifications** — for each event choose 🔔 Notify, 🔕 Silent (Telegram's
+`disable_notification`) or, where nothing important is lost, ✖️ Off:
+
+| Event | Default |
+|---|---|
+| Download started | 🔕 Silent |
+| Download completed | 🔔 Notify |
+| Download failed | 🔔 Notify |
+| Duplicate detected | 🔕 Silent |
+| Posting reminder | 🔔 Notify |
+| Publication successful / failed | 🔔 Notify |
+
+Progress updates edit one message and never make a sound. Bots can't pick a sound per
+message; to give RepostKit its own sound, open the bot chat → tap its name → Notifications
+→ Sound (iPhone and Android).
+
+**🧽 Settings → Chat Cleanup** (all off by default):
+
+- remove short notices (duplicate/hint messages) after 1, 5 or 30 minutes;
+- remove video cards of *reviewed* videos after 1, 6 or 24 hours (cards awaiting review and
+  anything being published are kept);
+- remove *your* link message once its video is collected (only if you turn this on);
+- replace the previous dashboard when you open `/menu`;
+- **Clean Up Now** — removes RepostKit's messages from the last 48 hours, after confirming.
+
+Chat cleanup deletes **Telegram messages only** — never videos, captions, queue entries or
+library records; get any video back from 📚 Media Library. Telegram lets bots delete
+messages only while they are under 48 hours old, so older messages stay. This is separate
+from **media retention** (Settings → Retention / Automatic media cleanup), which deletes
+*files on disk* for old rejected/published videos.
 
 ## Diagnostics
 
 `/health` shows version, uptime, Telegram connectivity, database integrity, storage, FFmpeg
 and FFprobe ("installed, runs" only after actually executing them), yt-dlp version and age,
-job counts, recent failures, and per-platform extraction status:
+job counts, recent failures (including X), per-platform extraction status (TikTok,
+Instagram, X), Instagram publishing status (connection, token-expiry warnings, jobs in
+progress / uncertain / failed, last publication), notification and cleanup settings:
 
 - **not yet verified** — no download has been attempted;
 - **verified** — the most recent attempt succeeded (with time);
 - **last attempt failed** — with the 24 h failure count.
 
 **📤 Export Diagnostic Report** sends a text file with versions, health checks, settings,
-recent failed jobs (including error output and stack traces), recent events and the log
-tail. Tokens, cookies, authorization headers and passwords are redacted, and local paths are
+recent failed jobs (including error output and stack traces), recent publications with
+their Instagram/Meta error codes, recent events and the log tail. Tokens, cookies, authorization headers and passwords are redacted, and local paths are
 replaced with `<DATA_DIR>`/`~`, so you can share it with a developer or coding assistant.
 
 See [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) for common problems.
@@ -387,13 +482,15 @@ flowchart LR
     TG <-->|long polling| B[aiogram bot<br/>auth middleware · handlers]
     B --> S[Services]
     subgraph S [Services]
-      D[Download pipeline] --> A[Platform adapters<br/>TikTok · Instagram]
+      D[Download pipeline] --> A[Platform adapters<br/>TikTok · Instagram · X]
       A --> Y[yt-dlp subprocess]
       D --> M[FFprobe / FFmpeg]
       Q[Queue + reminders]
       C[Captions]
       G[Diagnostics]
       ST[Storage + cleanup]
+      P[Publishing] --> IG[Meta Graph API<br/>official, optional]
+      CC[Chat cleanup]
     end
     S --> DB[(SQLite)]
     S --> FS[(data/media)]
@@ -403,8 +500,9 @@ flowchart LR
 - **Download pipeline** persists every job, runs yt-dlp as a killable subprocess with
   timeouts, validates with FFprobe, hashes, stores the original and creates previews.
 - **SQLite** holds everything (WAL mode, single connection, serialised access).
-- **Publisher interface** (`app/publishers/base.py`) is the extension point for direct
-  publishing in a later release.
+- **Publishing** (`app/services/publishing.py` + `app/publishers/instagram.py`) persists
+  every publication and its Instagram upload ID, and reconciles uncertain outcomes instead
+  of retrying them.
 
 More in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
@@ -421,7 +519,10 @@ More in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 - Callback data is typed and validated; IDs are re-checked against the database.
 - External metadata is stripped of control characters and HTML-escaped.
 - Secrets live in `.env` (git-ignored), never in Telegram messages; logs, stored errors and
-  exports are redacted.
+  exports are redacted (including Meta access tokens).
+- The Meta token is sent only in `Authorization` headers to `graph.facebook.com` /
+  `graph.instagram.com` / `rupload.facebook.com` — never in URLs. No password login,
+  browser automation or unofficial Instagram APIs are used.
 - Downloads are size-, time- and concurrency-limited.
 
 ## Known limitations
@@ -434,17 +535,25 @@ More in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 - Very long videos may not fit a watchable preview under 50 MB; RepostKit says so and keeps
   the original.
 - Without FFmpeg, previews are disabled and Instagram video+audio streams can't be merged.
-- No automatic Instagram publishing in V1 (planned for V1.1).
+- Instagram publishing is manual (tap + confirm). Scheduled times send reminders only.
+- Meta documents local-file (resumable) uploads only for the **Facebook Login** setup; the
+  `instagram` login type is unverified for publishing. Reels only (no carousels, stories,
+  cover images or collaborators yet).
+- RepostKit does not refresh Meta tokens automatically; use a non-expiring Page token
+  (recommended) or renew the 60-day token yourself.
+- X: protected and age-restricted posts need your own cookies; image-only posts aren't
+  supported.
+- Chat cleanup can't remove messages older than 48 hours (Telegram rule).
 - Conversation state for text input (e.g. "send the new caption") resets if the bot restarts
   mid-input; just tap the button again.
 - Designed for a single owner (or a few trusted IDs) — not a multi-tenant service.
 
 ## Roadmap
 
-- **V1.1** — direct Instagram publishing via Meta's official API (Reels), see
-  [docs/INSTAGRAM_PUBLISHING.md](docs/INSTAGRAM_PUBLISHING.md).
-- More platforms (X, YouTube Shorts, Reddit) through new adapters.
-- **V2** — Telegram Mini App interface.
+- **V1.1 (this release)** — X/Twitter collection, manual Instagram Reels publishing,
+  notification preferences, chat cleanup.
+- Next — optional unattended publishing at the scheduled time (explicitly enabled),
+  more platforms (YouTube Shorts, Reddit).
 
 Details: [docs/ROADMAP.md](docs/ROADMAP.md).
 

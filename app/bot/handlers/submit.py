@@ -1,4 +1,4 @@
-"""Link submission: any message containing a TikTok/Instagram URL starts a download job."""
+"""Link submission: any message containing a TikTok/Instagram/X URL starts a download job."""
 
 from __future__ import annotations
 
@@ -9,13 +9,14 @@ from aiogram.types import Message
 from app.bot.cards import job_status_text
 from app.bot.routes import Routes
 from app.context import AppContext
+from app.services.settings import NOTIFY, OFF
 from app.utils.text import esc, truncate
 
 router = Routes("submit")
 
 HINT = (
-    "📎 Send me a <b>TikTok</b> or <b>Instagram</b> video link to collect it — "
-    "share it from the app or paste it here.\nOpen /menu for the dashboard."
+    "📎 Send me a <b>TikTok</b>, <b>Instagram</b> or <b>X (Twitter)</b> video link to collect "
+    "it — share it from the app or paste it here.\nOpen /menu for the dashboard."
 )
 
 
@@ -27,30 +28,43 @@ def _entity_urls(message: Message) -> list[str]:
 @router.message(StateFilter(None), F.text | F.caption)
 async def on_text(message: Message, app: AppContext) -> None:
     text = message.text or message.caption or ""
+    p = app.presenter
     if text.startswith("/"):
-        await message.answer("Unknown command. Open /help for the list of commands.")
+        await p.send_temp(message.chat.id, "Unknown command. Open /help for the list of commands.")
         return
     links, rejected = app.parser.parse_message(text, _entity_urls(message))
     if not links:
         if rejected:
-            await message.answer(
+            await p.send_temp(
+                message.chat.id,
                 f"🚫 <b>Unsupported link</b>\n<code>{esc(truncate(rejected[0], 200))}</code>\n\n"
-                "RepostKit V1 supports TikTok videos and Instagram Reels / video posts."
+                "RepostKit supports TikTok videos, Instagram Reels / video posts and "
+                "X (Twitter) posts with video.",
             )
         else:
-            await message.answer(HINT)
+            await p.send_temp(message.chat.id, HINT)
         return
+    mode = app.settings.current.notify_download_started
     for link in links:
         in_flight = await app.downloads.find_in_flight(link)
         if in_flight is not None:
-            await message.answer(f"⏳ This link is already being processed (job #{in_flight.id}).")
+            await p.send_temp(
+                message.chat.id,
+                f"⏳ This link is already being processed (job #{in_flight.id}).",
+                disable_notification=True,
+            )
             continue
         job = await app.downloads.submit(link, message.chat.id)
-        status = await message.answer(job_status_text(job))
-        await app.repos.jobs.update(job.id, status_message_id=status.message_id)
+        if app.settings.current.delete_link_messages and len(links) == 1:
+            # The owner opted in: their own link message is removed once it is handled.
+            await app.chat.track(message.chat.id, message.message_id, "link", job_id=job.id)
+        if mode != OFF:
+            status = await message.answer(job_status_text(job), disable_notification=mode != NOTIFY)
+            await p.tag(status, "status", job_id=job.id)
+            await app.repos.jobs.update(job.id, status_message_id=status.message_id)
         app.downloads.start(job.id)
 
 
 @router.message(StateFilter(None))
-async def on_other(message: Message) -> None:
-    await message.answer(HINT)
+async def on_other(message: Message, app: AppContext) -> None:
+    await app.presenter.send_temp(message.chat.id, HINT)

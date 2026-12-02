@@ -27,7 +27,8 @@ from app.downloaders.base import (
 
 # Candidate URLs inside free text (with or without scheme).
 _URL_CANDIDATE_RE = re.compile(
-    r"(?i)\b(?:[a-z][a-z0-9+.-]*://[^\s<>\"']+|(?:[a-z0-9-]+\.)*(?:tiktok|instagram)\.com/[^\s<>\"']*)"
+    r"(?i)\b(?:[a-z][a-z0-9+.-]*://[^\s<>\"']+"
+    r"|(?:[a-z0-9-]+\.)*(?:tiktok\.com|instagram\.com|twitter\.com|x\.com|t\.co)/[^\s<>\"']*)"
 )
 _TRAILING = ".,;:!?)]}>'\"»”’"
 MAX_LINKS_PER_MESSAGE = 5
@@ -149,12 +150,18 @@ class LinkParser:
             status, location = await fetch(url)
             if status in (301, 302, 303, 307, 308) and location:
                 url = urljoin(url, location)
+                generic = self.adapter_for(link.platform).generic_shortener
                 try:
                     parsed = self.parse(url)
                 except UnsupportedUrl as exc:
+                    if generic:
+                        # t.co links can point anywhere; a non-video target is not an attack.
+                        raise UnsupportedUrl(
+                            f"the short link leads to a page RepostKit can't collect ({exc})"
+                        ) from None
                     raise UnsafeUrl(f"short link redirected off-platform ({exc})") from None
                 if not parsed.needs_resolution:
-                    if parsed.platform != link.platform:
+                    if parsed.platform != link.platform and not generic:
                         raise UnsafeUrl("short link redirected to a different platform")
                     return ParsedLink(
                         platform=parsed.platform,
@@ -195,15 +202,37 @@ async def default_resolve_host(host: str) -> list[str]:
     return sorted({info[4][0] for info in infos})
 
 
+# Shorteners that answer browsers with an HTML "meta refresh" page instead of a redirect.
+META_REFRESH_HOSTS = frozenset({"t.co"})
+_META_REFRESH_RE = re.compile(
+    r"""(?is)<meta[^>]+http-equiv=["']?refresh["']?[^>]+content=["']?\d+\s*;\s*url=([^"'>\s]+)"""
+)
+_CLI_UA = "RepostKit-link-resolver/1.1"
+
+
+def meta_refresh_target(html: str) -> str | None:
+    m = _META_REFRESH_RE.search(html)
+    return m.group(1).replace("&amp;", "&") if m else None
+
+
 async def default_fetch(url: str) -> tuple[int, str | None]:
     import aiohttp  # local import keeps module import cheap for tests
 
     timeout = aiohttp.ClientTimeout(total=15)
+    host = (urlsplit(url).hostname or "").lower()
+    # t.co sends a plain HTTP redirect to non-browser clients.
+    ua = _CLI_UA if host in META_REFRESH_HOSTS else _BROWSER_UA
     try:
         async with (
-            aiohttp.ClientSession(timeout=timeout, headers={"User-Agent": _BROWSER_UA}) as session,
+            aiohttp.ClientSession(timeout=timeout, headers={"User-Agent": ua}) as session,
             session.get(url, allow_redirects=False) as resp,
         ):
+            if resp.status == 200 and host in META_REFRESH_HOSTS:
+                body = (await resp.content.read(65536)).decode("utf-8", "replace")
+                target = meta_refresh_target(body)
+                if target:
+                    # Treated exactly like a redirect: the target is re-validated hop by hop.
+                    return 303, target
             return resp.status, resp.headers.get("Location")
     except (aiohttp.ClientError, TimeoutError) as exc:
         raise DownloadError(ErrorCode.NETWORK, f"could not resolve short link: {exc}") from None

@@ -11,11 +11,12 @@ from aiogram.exceptions import TelegramAPIError, TelegramBadRequest
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 
-from app.bot.callbacks import CONTEXTS, CTX_REVIEW, CTX_VIEW, Act, Apply, Rev, Sched
+from app.bot.callbacks import CONTEXTS, CTX_REVIEW, CTX_VIEW, Act, Apply, Rev, Sched, XMore
 from app.bot.cards import (
     caption_editor,
     discard_confirm,
     hashtag_picker,
+    job_status_text,
     preset_picker,
     schedule_menu,
 )
@@ -32,7 +33,10 @@ from app.bot.states import Input
 from app.context import AppContext
 from app.database.models import InvalidTransition, MediaItem, MediaStatus
 from app.database.repositories import NotFound
+from app.downloaders import UnsafeUrl, UnsupportedUrl
+from app.downloaders.x import status_url
 from app.services.captions import VARIABLES, CaptionError
+from app.services.settings import NOTIFY, OFF
 from app.utils.timeutil import fmt_local, next_local_time, parse_when, tomorrow_at, utcnow
 
 log = logging.getLogger(__name__)
@@ -115,6 +119,14 @@ async def on_action(
     p = app.presenter
     tz = app.settings.current.tz
     chat_id = msg_of(cb).chat.id if msg_of(cb) else cb.from_user.id  # type: ignore[union-attr]
+    if a in _BLOCKED_WHILE_PUBLISHING and await app.repos.publications.open_for(mid):
+        await safe_answer(
+            cb,
+            "This video is being published to Instagram (or its result is unconfirmed). "
+            "Wait for the result first.",
+            alert=True,
+        )
+        return
 
     try:
         if a == "view":
@@ -230,6 +242,44 @@ async def on_action(
                 await show_item(cb, app, fresh, ctx)
     except (CaptionError, ValueError, NotFound) as exc:
         await safe_answer(cb, f"⚠️ {exc}", alert=True)
+
+
+_BLOCKED_WHILE_PUBLISHING = frozenset({"pub", "unpub", "discard", "discard_yes", "reject"})
+
+
+@router.callback_query(XMore.filter())
+async def on_more_videos(cb: CallbackQuery, callback_data: XMore, app: AppContext) -> None:
+    """Collect video number ``n`` of the same X post as a separate library item."""
+    item = await _load(cb, app, callback_data.id)
+    if item is None:
+        return
+    if item.platform != "x" or not item.source_id or "/" in item.source_id:
+        await safe_answer(cb, "Not available for this video.", alert=True)
+        return
+    if not 2 <= callback_data.n <= max(item.media_count or 0, 2):
+        await safe_answer(cb, "That video number isn't in this post.", alert=True)
+        return
+    try:
+        link = app.parser.parse(status_url(item.source_id, item.creator, callback_data.n))
+    except (UnsupportedUrl, UnsafeUrl) as exc:
+        await safe_answer(cb, f"⚠️ {exc}", alert=True)
+        return
+    in_flight = await app.downloads.find_in_flight(link)
+    if in_flight is not None:
+        await safe_answer(cb, f"Already being processed (job #{in_flight.id}).")
+        return
+    msg = msg_of(cb)
+    chat_id = msg.chat.id if msg else cb.from_user.id
+    job = await app.downloads.submit(link, chat_id)
+    mode = app.settings.current.notify_download_started
+    if mode != OFF:
+        status = await app.presenter.bot.send_message(
+            chat_id, job_status_text(job), disable_notification=mode != NOTIFY
+        )
+        await app.presenter.tag(status, "status", job_id=job.id)
+        await app.repos.jobs.update(job.id, status_message_id=status.message_id)
+    app.downloads.start(job.id)
+    await safe_answer(cb, f"➕ Collecting video {callback_data.n}…")
 
 
 async def _start_input(

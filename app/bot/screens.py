@@ -12,11 +12,13 @@ from app.bot.callbacks import (
     CTX_QUEUE,
     Act,
     Cap,
+    ChatC,
     FPage,
     HPage,
     JobCB,
     Lib,
     Nav,
+    Ntf,
     QPage,
     Set,
     Stor,
@@ -31,8 +33,12 @@ from app.services.captions import CaptionContext, render_template
 from app.services.diagnostics import ICONS
 from app.services.settings import (
     CAPTION_MODE_LABELS,
+    NOTIFICATION_EVENTS,
+    NOTIFY_LABELS,
     PREVIEW_LABELS,
     QUALITY_LABELS,
+    hours_label,
+    minutes_label,
     retention_label,
 )
 from app.services.storage import RETENTION_ELIGIBLE
@@ -112,11 +118,11 @@ async def dashboard(app: AppContext) -> Screen:
         f"🕓 Pending review: {counts['PENDING_REVIEW']}",
         f"📅 Queued videos: {counts['QUEUED']}",
         f"⭐ Saved videos: {saved}",
-        f"📤 Manually marked as published: {counts['MARKED_PUBLISHED']}",
+        f"📤 Published: {counts['MARKED_PUBLISHED']}",
         f"⚠️ Failed jobs: {failed}",
         f"💾 Storage used: {fmt_size(usage.media_total)}",
         "",
-        "<i>Share or paste a TikTok / Instagram link to collect a video.</i>",
+        "<i>Share or paste a TikTok, Instagram or X link to collect a video.</i>",
     ]
     kb = InlineKeyboardBuilder()
     kb.row(
@@ -137,6 +143,10 @@ async def dashboard(app: AppContext) -> Screen:
         InlineKeyboardButton(text="⚙️ Settings", callback_data=Nav(to="settings").pack()),
     )
     kb.row(
+        InlineKeyboardButton(text="📲 Instagram", callback_data=Nav(to="ig").pack()),
+        InlineKeyboardButton(text="🧽 Tidy Chat", callback_data=ChatC(a="ask").pack()),
+    )
+    kb.row(
         InlineKeyboardButton(text="🩺 Diagnostics", callback_data=Nav(to="diag").pack()),
         InlineKeyboardButton(text="❓ Help", callback_data=Nav(to="help").pack()),
     )
@@ -149,7 +159,7 @@ def review_empty() -> Screen:
     kb.row(HOME_BTN)
     return (
         "🎉 <b>Nothing to review</b>\n\nAll collected videos have been reviewed. "
-        "Share a TikTok or Instagram link to collect more.",
+        "Share a TikTok, Instagram or X link to collect more.",
         kb.as_markup(),
     )
 
@@ -235,8 +245,8 @@ async def queue(app: AppContext, page: int = 0) -> Screen:
     lines = [
         "📅 <b>Posting Queue</b>",
         f"{total} video(s) · times shown in <code>{esc(tz.key)}</code>",
-        "<i>RepostKit prepares and reminds — you publish manually "
-        "(auto-publishing is planned for V1.1).</i>",
+        "<i>Planned times send you a reminder — nothing is ever published automatically. "
+        "Publish from a video's card (📲 when Instagram is set up) or post it yourself.</i>",
         "",
     ]
     if not items:
@@ -265,7 +275,7 @@ async def history(app: AppContext, page: int = 0) -> Screen:
         ["MARKED_PUBLISHED"], limit=PAGE_SIZE, offset=page * PAGE_SIZE
     )
     failed = await app.repos.jobs.count_by_status([JobStatus.FAILED.value])
-    lines = ["🕘 <b>History</b>", f"{total} video(s) manually marked as published", ""]
+    lines = ["🕘 <b>History</b>", f"{total} published video(s)", ""]
     kb = InlineKeyboardBuilder()
     if not items:
         lines.append("<i>Nothing marked as published yet.</i>")
@@ -501,12 +511,14 @@ def settings_screen(app: AppContext) -> Screen:
         f"🌍 Time zone: <b>{esc(s.timezone)}</b>",
         f"♻️ Duplicate detection: <b>{_onoff(s.duplicate_detection)}</b>",
         f"⏰ Posting reminders: <b>{_onoff(s.reminders_enabled)}</b>",
-        f"🔔 Error notifications: <b>{_onoff(s.error_notifications)}</b>",
+        f"⚠️ Background error alerts: <b>{_onoff(s.error_notifications)}</b>",
         f"🗄️ Media retention: <b>{retention_label(s.retention_days)}</b>",
-        f"🧹 Automatic cleanup: <b>{_onoff(s.auto_cleanup)}</b>",
+        f"🧹 Automatic media cleanup: <b>{_onoff(s.auto_cleanup)}</b>",
         f"🚦 Concurrent downloads: <b>{s.max_concurrent_downloads}</b>",
         "",
-        "<i>Tap a setting to change it. Secrets (bot token, cookies) stay in your .env file.</i>",
+        "🔔 <b>Notifications</b> and 🧽 <b>Chat Cleanup</b> have their own screens below.",
+        "<i>Tap a setting to change it. Secrets (bot token, cookies, Instagram token) stay in "
+        "your .env file.</i>",
     ]
     kb = InlineKeyboardBuilder()
 
@@ -516,9 +528,10 @@ def settings_screen(app: AppContext) -> Screen:
     kb.row(b("⬇️ Quality", "dq"), b("🖼️ Preview", "pq"))
     kb.row(b("✍️ Captions", "cm"), b("🌍 Time Zone", "tz"))
     kb.row(b("♻️ Duplicates", "dup"), b("⏰ Reminders", "rem"))
-    kb.row(b("🔔 Error Alerts", "err"), b("🗄️ Retention", "ret"))
+    kb.row(b("⚠️ Error Alerts", "err"), b("🗄️ Retention", "ret"))
     kb.row(b("🧹 Auto Cleanup", "ac"), b("🚦 Concurrency", "mcd"))
-    kb.row(b("💾 Storage", "sto"))
+    kb.row(b("🔔 Notifications", "ntf"), b("🧽 Chat Cleanup", "chat"))
+    kb.row(b("💾 Storage", "sto"), b("📲 Instagram", "ig"))
     kb.row(HOME_BTN)
     return "\n".join(lines), kb.as_markup()
 
@@ -536,6 +549,113 @@ def timezone_menu(app: AppContext) -> Screen:
     kb.adjust(2)
     kb.row(InlineKeyboardButton(text="✍️ Type Another", callback_data=Tz(i=-1).pack()))
     kb.row(InlineKeyboardButton(text="⬅️ Settings", callback_data=Nav(to="settings").pack()))
+    return text, kb.as_markup()
+
+
+NOTIFY_KEYS = {
+    "ds": "notify_download_started",
+    "dc": "notify_download_completed",
+    "df": "notify_download_failed",
+    "dd": "notify_duplicate",
+    "rm": "notify_reminder",
+    "ps": "notify_publish_success",
+    "pf": "notify_publish_failed",
+}
+
+
+def notifications_screen(app: AppContext) -> Screen:
+    s = app.settings.current
+    lines = ["🔔 <b>Notifications</b>", ""]
+    kb = InlineKeyboardBuilder()
+    for short, key in NOTIFY_KEYS.items():
+        label, _modes = NOTIFICATION_EVENTS[key]
+        mode = NOTIFY_LABELS[s.notify_mode(key)]
+        lines.append(f"{label}: <b>{mode}</b>")
+        kb.button(text=f"{label}: {mode}", callback_data=Ntf(k=short).pack())
+    kb.adjust(1)
+    lines += [
+        "",
+        "🔔 Notify = normal alert · 🔕 Silent = arrives without sound · ✖️ Off = no message.",
+        "Progress updates are edits of one message, so they never make a sound.",
+        "<i>Posting reminders can also be turned off entirely in Settings → ⏰ Reminders.</i>",
+        "",
+        "<b>Custom sound:</b> Telegram bots can't choose a sound per message. To give "
+        "RepostKit its own sound, open this chat in Telegram → tap the bot's name → "
+        "Notifications → Customize / Sound (iPhone: tap the name → Notifications → Sound).",
+    ]
+    kb.row(InlineKeyboardButton(text="⬅️ Settings", callback_data=Nav(to="settings").pack()))
+    return "\n".join(lines), kb.as_markup()
+
+
+async def chat_cleanup_screen(app: AppContext, chat_id: int) -> Screen:
+    s = app.settings.current
+    eligible = await app.chat.eligible(chat_id)
+    lines = [
+        "🧽 <b>Chat Cleanup</b>",
+        "",
+        "Keeps this Telegram conversation tidy. It only deletes <b>Telegram messages</b> — "
+        "never videos, captions, queue entries or library records. Everything stays "
+        "available from 📚 Media Library.",
+        "",
+        f"⏱️ Short notices (duplicates, hints): <b>{minutes_label(s.temp_message_minutes)}</b>",
+        f"🎬 Reviewed video cards: <b>{hours_label(s.card_cleanup_hours)}</b>",
+        f"🔗 Remove my link messages after collecting: <b>{_onoff(s.delete_link_messages)}</b>",
+        f"🏠 Replace the old dashboard on /menu: <b>{_onoff(s.replace_dashboard)}</b>",
+        "",
+        "<i>Telegram only allows deleting messages younger than 48 hours, so older messages "
+        "stay. Cards of videos still waiting for review, and anything being published, are "
+        "kept. Your own messages are only removed if you turn on the link option.</i>",
+    ]
+    kb = InlineKeyboardBuilder()
+    kb.row(
+        InlineKeyboardButton(text="⏱️ Notices", callback_data=ChatC(a="tmp").pack()),
+        InlineKeyboardButton(text="🎬 Cards", callback_data=ChatC(a="card").pack()),
+    )
+    kb.row(
+        InlineKeyboardButton(text="🔗 Link Messages", callback_data=ChatC(a="link").pack()),
+        InlineKeyboardButton(text="🏠 Dashboard", callback_data=ChatC(a="dash").pack()),
+    )
+    kb.row(
+        InlineKeyboardButton(
+            text=f"🧽 Clean Up Now ({len(eligible)})", callback_data=ChatC(a="ask").pack()
+        )
+    )
+    kb.row(
+        InlineKeyboardButton(text="⬅️ Settings", callback_data=Nav(to="settings").pack()), HOME_BTN
+    )
+    return "\n".join(lines), kb.as_markup()
+
+
+async def chat_cleanup_confirm(app: AppContext, chat_id: int, keep: int | None) -> Screen:
+    eligible = await app.chat.eligible(chat_id, [keep] if keep else [])
+    counts: dict[str, int] = {}
+    for msg in eligible:
+        counts[msg.kind] = counts.get(msg.kind, 0) + 1
+    names = {
+        "card": "video cards",
+        "file": "sent videos/captions",
+        "status": "progress messages",
+        "pubstatus": "publishing progress",
+        "temp": "short notices",
+        "dashboard": "old dashboards",
+        "bot": "other bot messages",
+        "link": "your link messages",
+    }
+    detail = ", ".join(f"{n} {names.get(k, k)}" for k, n in sorted(counts.items())) or "nothing"
+    text = (
+        f"🧽 <b>Clean up this chat?</b>\n\n{len(eligible)} message(s) from the last 48 hours "
+        f"can be removed: {detail}.\n\n"
+        "Videos, captions and queue entries are <b>not</b> affected — open 📚 Media Library "
+        "to get any video again. Cards of videos awaiting review are kept."
+    )
+    kb = InlineKeyboardBuilder()
+    if eligible:
+        kb.row(
+            InlineKeyboardButton(text="🧽 Yes, clean up", callback_data=ChatC(a="run").pack()),
+            InlineKeyboardButton(text="✖️ Cancel", callback_data=ChatC(a="view").pack()),
+        )
+    else:
+        kb.row(InlineKeyboardButton(text="⬅️ Back", callback_data=ChatC(a="view").pack()))
     return text, kb.as_markup()
 
 
@@ -558,8 +678,15 @@ async def storage_screen(app: AppContext) -> Screen:
         "",
         f"Retention: <b>{retention_label(s.retention_days)}</b> · "
         f"automatic cleanup <b>{_onoff(s.auto_cleanup)}</b>",
-        f"<i>Retention only removes {eligible} videos that are not ⭐ saved. "
-        "Pending, approved and queued videos are never removed automatically.</i>",
+        "",
+        "<b>What retention does:</b> when automatic cleanup is on (checked every 6 hours), "
+        f"{eligible} videos older than the retention period — counted from the day they "
+        "were collected — are discarded: their video, preview and thumbnail files are "
+        "<b>permanently deleted</b> from this computer. The library keeps a record so the "
+        "link is still recognised as a duplicate.",
+        "<i>Never removed automatically: ⭐ saved videos, pending, approved and queued videos, "
+        "and anything being published. Videos published to Instagram count as published. "
+        "Telegram chat cleanup is separate and never deletes files.</i>",
     ]
     if s.retention_days:
         lines.append(f"Eligible now: {len(candidates)} video(s), {fmt_size(size)}")
@@ -589,6 +716,8 @@ async def diagnostics(app: AppContext) -> Screen:
     for check in report.checks:
         lines.append(f"{ICONS[check.status]} <b>{esc(check.name)}:</b> {esc(check.detail)}")
     recent = await app.repos.jobs.recent_failures(3)
+    x_recent = [j for j in await app.repos.jobs.recent_failures(20) if j.platform == "x"][:3]
+    recent += [j for j in x_recent if j.id not in {r.id for r in recent}]
     if recent:
         lines += ["", "<b>Recent extraction failures:</b>"]
         for job in recent:
@@ -614,21 +743,25 @@ async def diagnostics(app: AppContext) -> Screen:
             text="📤 Export Diagnostic Report", callback_data=JobCB(a="export", id=0).pack()
         )
     )
-    kb.row(HOME_BTN)
+    kb.row(InlineKeyboardButton(text="📲 Instagram", callback_data=Nav(to="ig").pack()), HOME_BTN)
     return "\n".join(lines), kb.as_markup()
 
 
 def help_screen() -> Screen:
     text = (
         f"❓ <b>{APP_NAME} Help</b>\n\n"
-        "<b>Collect:</b> share a TikTok or Instagram link to this chat (from the app's "
-        "Share menu, or paste it). RepostKit downloads the video, stores the original, "
-        "and sends you a preview with actions.\n\n"
+        "<b>Collect:</b> share a TikTok, Instagram or X (Twitter) link to this chat (from "
+        "the app's Share menu, or paste it). RepostKit downloads the video, stores the "
+        "original, and sends you a preview with actions. X posts with several videos offer "
+        "➕ buttons to collect the others.\n\n"
         "<b>Review:</b> ✅ Approve (ready for posting later), 📅 Add to Queue, ✏️ Edit Caption, "
         "📥 Save Video (sends you the file and keeps it ⭐), 🚫 Reject (hide, recoverable), "
         "🗑️ Discard (delete files).\n\n"
         "<b>Queue:</b> order your upcoming posts, plan times and get reminders. "
-        "<b>V1 never publishes for you</b> — post manually, then tap 📤 Mark as Published.\n\n"
+        "Reminders never publish anything.\n\n"
+        "<b>Publish:</b> with Instagram set up (/instagram), tap 📲 Publish to Instagram on an "
+        "approved or queued video, check the caption and account, and confirm. Otherwise "
+        "post manually and tap 📤 Mark as Published.\n\n"
         "<b>Commands</b>\n"
         "/menu — dashboard\n"
         "/review — review new videos\n"
@@ -638,6 +771,8 @@ def help_screen() -> Screen:
         "/captions — caption presets\n"
         "/settings — preferences\n"
         "/health — diagnostics\n"
+        "/instagram — Instagram publishing status\n"
+        "/cleanup — tidy up this chat\n"
         "/cancel — cancel the current input\n\n"
         "<i>Only download content you own or are authorised to repost.</i>"
     )

@@ -23,7 +23,7 @@ from datetime import timedelta
 from pathlib import Path
 
 from app.database.models import MediaItem, MediaStatus
-from app.database.repositories import EventRepository, MediaRepository
+from app.database.repositories import EventRepository, MediaRepository, PublicationRepository
 from app.services.settings import SettingsService
 from app.utils.text import fmt_size
 from app.utils.timeutil import utcnow
@@ -213,11 +213,13 @@ class CleanupService:
         media: MediaRepository,
         events: EventRepository,
         settings: SettingsService,
+        publications: PublicationRepository | None = None,
     ) -> None:
         self.storage = storage
         self.media = media
         self.events = events
         self.settings = settings
+        self.publications = publications
 
     async def retention_preview(self) -> tuple[list[MediaItem], int]:
         days = self.settings.current.retention_days
@@ -254,8 +256,28 @@ class CleanupService:
             )
         return count, freed
 
+    async def finish_interrupted_discards(self) -> int:
+        """Complete file deletion for items already recorded as discarded.
+
+        Discarding records the new state first, then deletes files. If the process stopped
+        in between, the record says DISCARDED while files may remain; this finishes the job
+        so the database and the disk agree. Only DISCARDED items are ever touched.
+        """
+        count = 0
+        for item in await self.media.discarded_with_files():
+            self.storage.delete_item_files(item)
+            await self.media.mark_files_deleted(item.id)
+            count += 1
+        if count:
+            log.info("Finished %d interrupted discard(s)", count)
+        return count
+
     async def discard(self, media_id: int, reason: str = "user") -> MediaItem:
         """User discard: persist the state change first, then delete files."""
+        if self.publications is not None and await self.publications.open_for(media_id):
+            raise ValueError(
+                "this video is being published to Instagram — wait for the result first"
+            )
         item = await self.media.transition(media_id, MediaStatus.DISCARDED, reason=reason)
         self.storage.delete_item_files(item)
         await self.media.mark_files_deleted(media_id)

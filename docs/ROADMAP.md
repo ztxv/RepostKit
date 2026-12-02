@@ -1,29 +1,33 @@
 # Roadmap
 
-## RepostKit v1 (this release)
+## V1.0
 
 Collection from TikTok and Instagram, review workflow, media library, posting queue with
 reminders, captions and hashtag presets, duplicate detection, diagnostics, storage
-management, Docker deployment. **Manual publishing only.**
+management, Docker deployment. Manual publishing only.
 
-## V1.1 — direct Instagram publishing (planned)
+## V1.1 (this release)
 
-- Implement `app/publishers/base.py::Publisher` for the Instagram Platform API (Reels).
-- Settings screen to connect an account (token stored in deployment config, not chat).
-- "Publish now" / "Publish at scheduled time" for queued videos, with real status polling
-  and honest results. See [INSTAGRAM_PUBLISHING.md](INSTAGRAM_PUBLISHING.md).
+- X / Twitter video collection (x.com, twitter.com, mobile links, `t.co`, multi-video posts).
+- Optional **manual** Instagram Reels publishing through Meta's official API, with
+  confirmation, persisted state, duplicate prevention and reconciliation of uncertain
+  outcomes. See [INSTAGRAM_PUBLISHING.md](INSTAGRAM_PUBLISHING.md).
+- Notification preferences (notify / silent / off per event).
+- Optional Telegram chat cleanup (separate from media retention).
+- Diagnostics for X and publishing.
 
-## Later
+## Possible next steps
 
-- Additional adapters: X, YouTube Shorts, Reddit (see ARCHITECTURE → Adding a platform).
-- Bulk actions in the library (approve / discard several).
-- Optional export of the library as CSV.
-
-## V2
-
-- Telegram Mini App for richer browsing and editing, keeping Telegram as the only client.
+- **Unattended publishing at the scheduled time** — only as an explicitly enabled
+  setting, reusing the V1.1 state machine and duplicate guards. Until then, scheduled times
+  are reminders.
+- Optional in-app token refresh for Instagram Login tokens.
+- Cover image / thumbnail offset and collaborators for Reels.
+- Additional adapters: YouTube Shorts, Reddit.
+- Bulk actions in the library; CSV export.
 
 ## Explicit non-goals
 
-AI captioning or categorisation, web dashboards, multi-tenant SaaS, payments, analytics,
-distributed job queues, paid downloader services.
+AI captioning or categorisation, Telegram Mini Apps, standalone web dashboards,
+multi-tenant SaaS, payments, analytics, distributed job queues, paid downloader services,
+unofficial Instagram automation.

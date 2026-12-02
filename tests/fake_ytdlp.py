@@ -25,6 +25,10 @@ if "toolarge" in url:
     print("[download] File is larger than max-filesize (999 bytes > 10 bytes). Aborting.")
     sys.exit(0)
 
+if "1856000000000000666" in url:
+    sys.stderr.write("ERROR: [twitter] 1856000000000000666: NSFW tweet requires authentication\n")
+    sys.exit(1)
+
 target = workdir / "media.mp4"
 if source.exists():
     shutil.copyfile(source, target)
@@ -40,6 +44,15 @@ info = {
     "height": 568,
     "webpage_url": url,
 }
+if "x.com/" in url:
+    post_id = url.split("/status/")[1].split("/")[0]
+    info.update(
+        id="1856000000000099999",
+        display_id=post_id,
+        uploader="Fake X User",
+        uploader_id="fake_x_user",
+        playlist_count=2,
+    )
 (workdir / "media.info.json").write_text(json.dumps(info), encoding="utf-8")
 for done in (10, 50, 100):
     print(f"RKPROG {done} 100 NA", flush=True)

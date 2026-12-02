@@ -40,9 +40,11 @@ from app.bot.cards import (
     reminder_text,
     source_label,
 )
+from app.bot.publishing_views import progress_text, result_view
 from app.context import AppContext
-from app.database.models import Job, MediaItem, MediaStatus
+from app.database.models import Job, MediaItem, MediaStatus, Publication, PublicationStatus
 from app.services.queue import DeliveryError
+from app.services.settings import NOTIFY, OFF
 from app.services.storage import StorageError
 from app.utils.text import esc, fmt_size
 
@@ -84,6 +86,36 @@ class Presenter:
     def tz(self):  # type: ignore[no-untyped-def]
         return self.app.settings.current.tz
 
+    def mode(self, key: str) -> str:
+        return self.app.settings.current.notify_mode(key)
+
+    def silent(self, key: str) -> bool:
+        return self.mode(key) != NOTIFY
+
+    async def tag(
+        self,
+        message: Message | bool | None,
+        kind: str,
+        *,
+        media_id: int | None = None,
+        job_id: int | None = None,
+    ) -> None:
+        """Classify a message for optional chat cleanup (never affects delivery)."""
+        if not isinstance(message, Message):
+            return
+        try:
+            await self.app.chat.track(
+                message.chat.id, message.message_id, kind, media_id=media_id, job_id=job_id
+            )
+        except Exception:
+            log.debug("Could not tag message", exc_info=True)
+
+    async def send_temp(self, chat_id: int, text: str, **kwargs) -> Message:  # type: ignore[no-untyped-def]
+        """A short-lived notice (auto-removed if the owner enabled it)."""
+        msg = await self.bot.send_message(chat_id, text, **kwargs)
+        await self.tag(msg, "temp")
+        return msg
+
     def _path(self, rel: str | None) -> Path | None:
         if not rel:
             return None
@@ -121,10 +153,11 @@ class Presenter:
         review = await self.review_position(item) if ctx == CTX_REVIEW else None
         if ctx == CTX_REVIEW and review is None:
             ctx = CTX_VIEW  # no longer pending: show a normal card
+        pub = await self.app.repos.publications.latest_for(item.id)
         text = card_text(
-            item, tz=self.tz, upload_limit=self.app.upload_limit, header=header, note=note
+            item, tz=self.tz, upload_limit=self.app.upload_limit, header=header, note=note, pub=pub
         )
-        return text, card_keyboard(item, ctx, review)
+        return text, card_keyboard(item, ctx, review, ig=self.app.publishing.configured, pub=pub)
 
     def _video_kwargs(self, item: MediaItem, source: VideoSource) -> dict:
         kwargs: dict = {"supports_streaming": True}
@@ -169,19 +202,24 @@ class Presenter:
         note: str | None = None,
         text: str | None = None,
         kb: InlineKeyboardMarkup | None = None,
+        silent: bool = False,
     ) -> Message:
         if text is None or kb is None:
             t, k = await self.render_card(item, ctx, header, note)
             text, kb = text or t, kb or k
+        quiet = {"disable_notification": True} if silent else {}
         source = self.card_source(item)
         if source is None:
-            return await self.bot.send_message(chat_id, text, reply_markup=kb)
+            msg = await self.bot.send_message(chat_id, text, reply_markup=kb, **quiet)
+            await self.tag(msg, "card", media_id=item.id)
+            return msg
         try:
             msg = await self.bot.send_video(
                 chat_id,
                 source.input(),
                 caption=text,
                 reply_markup=kb,
+                **quiet,
                 **self._video_kwargs(item, source),
             )
         except TelegramBadRequest as exc:
@@ -190,10 +228,13 @@ class Presenter:
                 log.info("Cached file id rejected for #%s (%s); re-uploading", item.id, exc)
                 await self.app.repos.media.set_card_file_id(item.id, None)
                 item = await self.app.repos.media.require(item.id)
-                return await self.send_card(chat_id, item, ctx, text=text, kb=kb)
+                return await self.send_card(chat_id, item, ctx, text=text, kb=kb, silent=silent)
             log.warning("Sending video for #%s failed (%s); sending text card", item.id, exc)
-            return await self.bot.send_message(chat_id, text, reply_markup=kb)
+            msg = await self.bot.send_message(chat_id, text, reply_markup=kb, **quiet)
+            await self.tag(msg, "card", media_id=item.id)
+            return msg
         await self._remember_card_file(item, msg)
+        await self.tag(msg, "card", media_id=item.id)
         return msg
 
     async def show_card(
@@ -219,6 +260,7 @@ class Presenter:
         if media_msg and same_item:
             try:
                 result = await message.edit_caption(caption=text, reply_markup=kb)
+                await self.tag(message, "card", media_id=item.id)
                 return result if isinstance(result, Message) else message
             except TelegramBadRequest as exc:
                 if _not_modified(exc):
@@ -241,6 +283,7 @@ class Presenter:
                 )
                 result = await message.edit_media(media=media, reply_markup=kb)
                 await self._remember_card_file(item, result)
+                await self.tag(message, "card", media_id=item.id)
                 return result if isinstance(result, Message) else message
             except TelegramBadRequest as exc:
                 if _not_modified(exc):
@@ -289,7 +332,10 @@ class Presenter:
             playable_original = not item.preview_path and not item.preview_note
             if item.tg_original_file_id:
                 with contextlib.suppress(TelegramBadRequest):
-                    await self.bot.send_document(chat_id, item.tg_original_file_id, caption=caption)
+                    sent = await self.bot.send_document(
+                        chat_id, item.tg_original_file_id, caption=caption
+                    )
+                    await self.tag(sent, "file", media_id=item.id)
                     return "Original sent"
                 await self.app.repos.media.set_original_file_id(item.id, None)
             if playable_original:
@@ -313,6 +359,7 @@ class Presenter:
                         supports_streaming=True,
                     )
                 await self._remember_card_file(item, msg)
+                await self.tag(msg, "file", media_id=item.id)
                 return "Original sent"
             msg = await self.bot.send_document(
                 chat_id,
@@ -321,6 +368,7 @@ class Presenter:
             )
             if msg.document:
                 await self.app.repos.media.set_original_file_id(item.id, msg.document.file_id)
+            await self.tag(msg, "file", media_id=item.id)
             return "Original sent"
 
         limit_mb = self.app.upload_limit // (1024 * 1024)
@@ -350,7 +398,8 @@ class Presenter:
         if not caption:
             return False
         # Plain text (no formatting) so a long-press copies exactly what will be posted.
-        await self.bot.send_message(chat_id, caption, parse_mode=None)
+        msg = await self.bot.send_message(chat_id, caption, parse_mode=None)
+        await self.tag(msg, "file", media_id=item.id)
         return True
 
     # ---- JobObserver -------------------------------------------------------------------
@@ -381,9 +430,29 @@ class Presenter:
         return True
 
     async def _deliver_job_notice(
-        self, job: Job, text: str, kb: InlineKeyboardMarkup | None
+        self,
+        job: Job,
+        text: str,
+        kb: InlineKeyboardMarkup | None,
+        mode: str = NOTIFY,
+        kind: str = "bot",
     ) -> None:
-        if await self._edit_job_message(job, text, kb):
+        """Show a job outcome.
+
+        Telegram never notifies for an *edited* message, so a "notify" outcome replaces the
+        progress message with a new one; a "silent" outcome is edited in place.
+        """
+        if mode == OFF:
+            if job.chat_id and job.status_message_id:
+                with contextlib.suppress(TelegramAPIError):
+                    await self.bot.delete_message(job.chat_id, job.status_message_id)
+            return
+        if mode != NOTIFY and await self._edit_job_message(job, text, kb):
+            if job.chat_id and job.status_message_id:
+                with contextlib.suppress(Exception):
+                    await self.app.chat.track(
+                        job.chat_id, job.status_message_id, kind, job_id=job.id
+                    )
             return
         if job.chat_id is None:
             if not self.app.settings.current.error_notifications:
@@ -391,13 +460,21 @@ class Presenter:
             targets = list(self.app.config.owner_ids)
         else:
             targets = [job.chat_id]
+        old = job.status_message_id
         for chat_id in targets:
             try:
-                msg = await self.bot.send_message(chat_id, text, reply_markup=kb)
+                msg = await self.bot.send_message(
+                    chat_id, text, reply_markup=kb, disable_notification=mode != NOTIFY
+                )
+                await self.tag(msg, kind, job_id=job.id)
                 if job.chat_id == chat_id:
                     await self.app.repos.jobs.update(job.id, status_message_id=msg.message_id)
             except TelegramAPIError as exc:
                 log.warning("Could not deliver job %s notice: %s", job.id, exc)
+                return
+        if job.chat_id and old:
+            with contextlib.suppress(TelegramAPIError):
+                await self.bot.delete_message(job.chat_id, old)
 
     async def job_updated(self, job: Job, progress: float | None) -> None:
         await self._edit_job_message(job, job_status_text(job, progress), force=progress is None)
@@ -406,7 +483,13 @@ class Presenter:
         self._last_edit.pop(job.id, None)
         chat_id = job.chat_id or next(iter(self.app.config.owner_ids))
         try:
-            await self.send_card(chat_id, item, CTX_VIEW, header="🎬 <b>Video ready</b>")
+            await self.send_card(
+                chat_id,
+                item,
+                CTX_VIEW,
+                header="🎬 <b>Video ready</b>",
+                silent=self.silent("notify_download_completed"),
+            )
         except TelegramAPIError as exc:
             log.warning("Could not send card for #%s: %s", item.id, exc)
             kb = InlineKeyboardBuilder()
@@ -425,27 +508,33 @@ class Presenter:
         if job.chat_id and job.status_message_id:
             with contextlib.suppress(TelegramAPIError):
                 await self.bot.delete_message(job.chat_id, job.status_message_id)
+        await self.app.chat.delete_link_message(job.chat_id, job.id)
 
     async def job_failed(self, job: Job) -> None:
         self._last_edit.pop(job.id, None)
         text, kb = job_failed_view(job)
-        await self._deliver_job_notice(job, text, kb)
+        await self._deliver_job_notice(job, text, kb, self.mode("notify_download_failed"))
 
     async def job_duplicate(self, job: Job, existing: MediaItem | None) -> None:
         self._last_edit.pop(job.id, None)
         text, kb = duplicate_view(job, existing, self.tz)
-        await self._deliver_job_notice(job, text, kb)
+        await self._deliver_job_notice(job, text, kb, self.mode("notify_duplicate"), kind="temp")
+        await self.app.chat.delete_link_message(job.chat_id, job.id)
 
     # ---- reminders ---------------------------------------------------------------------
 
     async def send_reminder(self, item: MediaItem) -> None:
-        text = reminder_text(item, self.tz)
-        kb = reminder_keyboard(item)
+        ig = self.app.publishing.configured
+        pub = await self.app.repos.publications.latest_for(item.id)
+        text = reminder_text(item, self.tz, ig)
+        kb = reminder_keyboard(item, ig, pub)
         delivered = False
         last_error: Exception | None = None
         for chat_id in self.app.config.owner_ids:
             try:
-                await self.send_card(chat_id, item, text=text, kb=kb)
+                await self.send_card(
+                    chat_id, item, text=text, kb=kb, silent=self.silent("notify_reminder")
+                )
                 delivered = True
             except (TelegramNetworkError, TelegramServerError, TelegramRetryAfter) as exc:
                 last_error = exc
@@ -457,6 +546,53 @@ class Presenter:
                 last_error, (TelegramNetworkError, TelegramServerError, TelegramRetryAfter)
             )
             raise DeliveryError(str(last_error), transient=transient)
+
+    # ---- PublicationObserver ------------------------------------------------------------
+
+    async def publication_updated(self, pub: Publication) -> None:
+        if not pub.chat_id:
+            return
+        text = progress_text(pub)
+        if pub.status_message_id:
+            try:
+                await self.bot.edit_message_text(
+                    text, chat_id=pub.chat_id, message_id=pub.status_message_id
+                )
+                return
+            except TelegramBadRequest as exc:
+                if _not_modified(exc):
+                    return
+                log.debug("Publication %s progress edit failed: %s", pub.id, exc)
+            except TelegramAPIError as exc:
+                log.debug("Publication %s progress edit failed: %s", pub.id, exc)
+                return
+        try:
+            msg = await self.bot.send_message(pub.chat_id, text, disable_notification=True)
+        except TelegramAPIError as exc:
+            log.warning("Could not send publishing progress: %s", exc)
+            return
+        await self.tag(msg, "pubstatus", media_id=pub.media_id)
+        await self.app.repos.publications.update(pub.id, status_message_id=msg.message_id)
+
+    async def publication_finished(self, pub: Publication) -> None:
+        key = (
+            "notify_publish_success"
+            if pub.pub_status == PublicationStatus.PUBLISHED
+            else "notify_publish_failed"
+        )
+        text, kb = result_view(pub, self.tz)
+        targets = [pub.chat_id] if pub.chat_id else list(self.app.config.owner_ids)
+        for chat_id in targets:
+            try:
+                msg = await self.bot.send_message(
+                    chat_id, text, reply_markup=kb, disable_notification=self.silent(key)
+                )
+                await self.tag(msg, "bot", media_id=pub.media_id)
+            except TelegramAPIError as exc:
+                log.warning("Could not deliver publication result: %s", exc)
+        if pub.chat_id and pub.status_message_id:
+            with contextlib.suppress(TelegramAPIError):
+                await self.bot.delete_message(pub.chat_id, pub.status_message_id)
 
     async def notify_owners(self, text: str) -> None:
         if not self.app.settings.current.error_notifications:

@@ -86,3 +86,26 @@ class Tz(CallbackData, prefix="tz"):
 
 class Stor(CallbackData, prefix="st"):
     a: str
+
+
+class Pub(CallbackData, prefix="pb"):
+    """Instagram publishing. ``id`` is a media id for ask/go, a publication id otherwise."""
+
+    a: str
+    id: int = 0
+    c: str = CTX_VIEW
+
+
+class Ntf(CallbackData, prefix="nf"):
+    k: str
+
+
+class ChatC(CallbackData, prefix="cc"):
+    a: str
+
+
+class XMore(CallbackData, prefix="xm"):
+    """Collect another video (number ``n``) from the same X post as media item ``id``."""
+
+    id: int
+    n: int

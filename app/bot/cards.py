@@ -17,9 +17,11 @@ from app.bot.callbacks import (
     HPage,
     JobCB,
     Nav,
+    Pub,
     QPage,
     Rev,
     Sched,
+    XMore,
 )
 from app.database.models import (
     CaptionPreset,
@@ -28,6 +30,8 @@ from app.database.models import (
     JobStatus,
     MediaItem,
     MediaStatus,
+    Publication,
+    PublicationStatus,
 )
 from app.downloaders import PLATFORM_EMOJI, platform_name
 from app.services.captions import VARIABLES
@@ -76,7 +80,16 @@ def creator_label(item: MediaItem) -> str:
     return f"@{item.creator}" if item.creator else "unknown"
 
 
-def status_line(item: MediaItem) -> str:
+def status_line(item: MediaItem, pub: Publication | None = None) -> str:
+    if (
+        item.media_status == MediaStatus.MARKED_PUBLISHED
+        and pub is not None
+        and pub.pub_status == PublicationStatus.PUBLISHED
+    ):
+        label = "📲 Published to Instagram"
+        if item.is_saved:
+            label += " · ⭐ Saved"
+        return label
     label = STATUS_LABELS[item.media_status]
     if item.is_saved and item.media_status != MediaStatus.DISCARDED:
         label += " · ⭐ Saved"
@@ -100,6 +113,7 @@ def card_text(
     header: str | None = None,
     note: str | None = None,
     limit: int = CAPTION_LIMIT,
+    pub: Publication | None = None,
 ) -> str:
     head = header or f"🎬 <b>Video #{item.id}</b>"
     lines = [head]
@@ -113,10 +127,15 @@ def card_text(
         f"<b>Resolution:</b> {fmt_resolution(item.width, item.height)}"
     )
     lines.append(f"<b>File size:</b> {fmt_size(item.file_size)}")
-    lines.append(f"<b>Status:</b> {status_line(item)}")
+    lines.append(f"<b>Status:</b> {status_line(item, pub)}")
     if item.media_status == MediaStatus.QUEUED:
         when = f"⏰ {fmt_local(item.scheduled, tz)}" if item.scheduled_at else "no planned time"
         lines.append(f"<b>Queue:</b> #{item.queue_position} · {when}")
+    ig = publication_line(pub, tz)
+    if ig:
+        lines.append(f"<b>Instagram:</b> {ig}")
+    if item.media_count and item.media_count > 1:
+        lines.append(f"<i>ℹ️ The source post contains {item.media_count} videos.</i>")
     if item.files_deleted:
         lines.append("<i>Files have been deleted from storage.</i>")
     elif item.preview_path:
@@ -170,11 +189,78 @@ def _source_btn(item: MediaItem) -> InlineKeyboardButton:
     return InlineKeyboardButton(text="🔗 Original Source", url=item.canonical_url)
 
 
+PUB_LABELS = {
+    PublicationStatus.PREPARING: "⏳ Preparing",
+    PublicationStatus.UPLOADING: "⬆️ Uploading",
+    PublicationStatus.PROCESSING: "⚙️ Processing on Instagram",
+    PublicationStatus.PUBLISHING: "📤 Publishing",
+    PublicationStatus.PUBLISHED: "✅ Published",
+    PublicationStatus.FAILED: "❌ Failed",
+    PublicationStatus.UNCERTAIN: "⚠️ Publication status uncertain",
+}
+
+
+def publication_line(pub: Publication | None, tz: ZoneInfo) -> str | None:
+    if pub is None:
+        return None
+    status = pub.pub_status
+    if status == PublicationStatus.PUBLISHED:
+        when = fmt_local(from_iso(pub.published_at), tz) if pub.published_at else ""
+        return f"✅ published {when}".rstrip()
+    return PUB_LABELS[status]
+
+
+def _publish_rows(
+    kb: InlineKeyboardBuilder, item: MediaItem, ctx: str, ig: bool, pub: Publication | None
+) -> None:
+    if pub is not None and pub.is_open:
+        label = (
+            "⚠️ Publication uncertain — Check"
+            if pub.pub_status == PublicationStatus.UNCERTAIN
+            else f"{PUB_LABELS[pub.pub_status]}… · View"
+        )
+        kb.row(InlineKeyboardButton(text=label, callback_data=Pub(a="view", id=pub.id).pack()))
+        return
+    if pub is not None and pub.pub_status == PublicationStatus.PUBLISHED:
+        if pub.permalink:
+            kb.row(InlineKeyboardButton(text="📲 View on Instagram", url=pub.permalink))
+        return
+    if ig and item.media_status in (MediaStatus.APPROVED, MediaStatus.QUEUED):
+        kb.row(
+            InlineKeyboardButton(
+                text="📲 Publish to Instagram",
+                callback_data=Pub(a="ask", id=item.id, c=ctx).pack(),
+            )
+        )
+
+
+def _more_videos_row(kb: InlineKeyboardBuilder, item: MediaItem) -> None:
+    if item.platform != "x" or not item.media_count or item.media_count < 2:
+        return
+    if item.source_id and "/" in item.source_id:
+        return  # this item is itself one of the "other" videos
+    kb.row(
+        *[
+            InlineKeyboardButton(
+                text=f"➕ Video {n}/{item.media_count}",
+                callback_data=XMore(id=item.id, n=n).pack(),
+            )
+            for n in range(2, min(item.media_count, 4) + 1)
+        ]
+    )
+
+
 def card_keyboard(
-    item: MediaItem, ctx: str, review: tuple[int, int] | None = None
+    item: MediaItem,
+    ctx: str,
+    review: tuple[int, int] | None = None,
+    *,
+    ig: bool = False,
+    pub: Publication | None = None,
 ) -> InlineKeyboardMarkup:
     kb = InlineKeyboardBuilder()
     s = item.media_status
+    _publish_rows(kb, item, ctx, ig, pub)
     if s == MediaStatus.PENDING_REVIEW:
         kb.row(
             _btn("✅ Approve", "approve", item, ctx), _btn("📅 Add to Queue", "queue", item, ctx)
@@ -224,6 +310,8 @@ def card_keyboard(
     else:  # DISCARDED
         kb.row(_source_btn(item))
 
+    if s != MediaStatus.DISCARDED:
+        _more_videos_row(kb, item)
     _nav_rows(kb, ctx, review)
     return kb.as_markup()
 
@@ -438,19 +526,28 @@ def duplicate_view(
     return text, kb.as_markup()
 
 
-def reminder_text(item: MediaItem, tz: ZoneInfo) -> str:
+def reminder_text(item: MediaItem, tz: ZoneInfo, ig: bool = False) -> str:
+    action = (
+        "Tap <b>📲 Publish to Instagram</b> to post it now (you'll confirm first), or post "
+        "it yourself and tap <b>Mark as Published</b>."
+        if ig
+        else "RepostKit does not post for you — publish it in Instagram, then tap "
+        "<b>Mark as Published</b>."
+    )
     return (
         "⏰ <b>Your next post is ready</b>\n"
-        "Platform: Instagram (manual posting)\n"
         f"Scheduled time: {fmt_local(item.scheduled, tz)}\n"
         f"Source: {source_label(item)} · {esc(creator_label(item))}\n\n"
-        "Your video and caption are prepared. RepostKit V1 does not post for you — "
-        "publish it in Instagram, then tap <b>Mark as Published</b>."
+        "Your video and caption are prepared. Reminders never publish automatically. "
+        f"{action}"
     )
 
 
-def reminder_keyboard(item: MediaItem) -> InlineKeyboardMarkup:
+def reminder_keyboard(
+    item: MediaItem, ig: bool = False, pub: Publication | None = None
+) -> InlineKeyboardMarkup:
     kb = InlineKeyboardBuilder()
+    _publish_rows(kb, item, CTX_QUEUE, ig, pub)
     kb.row(
         _btn("📥 Retrieve Video", "get", item, CTX_QUEUE),
         _btn("📋 Get Caption", "getcap", item, CTX_QUEUE),

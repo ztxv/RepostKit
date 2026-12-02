@@ -26,6 +26,7 @@ pytestmark = pytest.mark.live
 CASES = [
     ("tiktok", os.environ.get("REPOSTKIT_LIVE_TIKTOK_URL")),
     ("instagram", os.environ.get("REPOSTKIT_LIVE_INSTAGRAM_URL")),
+    ("x", os.environ.get("REPOSTKIT_LIVE_X_URL")),
 ]
 
 
@@ -50,3 +51,18 @@ async def test_live_download(platform: str, url: str | None, tmp_path: Path):
     if FFMPEG and FFPROBE:
         info = await MediaTools(FFMPEG, FFPROBE).validate(result.file_path)
         assert info.video_codec
+
+
+async def test_live_instagram_connection_read_only():
+    """Checks the configured token against Meta. Never creates a container or a post."""
+    if os.environ.get("REPOSTKIT_LIVE_INSTAGRAM_CHECK") != "1":
+        pytest.skip("set REPOSTKIT_LIVE_INSTAGRAM_CHECK=1 (and Instagram .env values) to run")
+    from app.config import load_config
+    from app.main import make_instagram_client
+
+    client = make_instagram_client(load_config())
+    if client is None:
+        pytest.skip("INSTAGRAM_ACCESS_TOKEN / INSTAGRAM_USER_ID are not configured")
+    account = await client.account()
+    assert account.id
+    print(f"Token is valid for @{account.username} ({client.login_type} login)")

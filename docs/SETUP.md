@@ -127,7 +127,13 @@ your own account), export cookies in Netscape format with a browser extension, s
 `cookies.txt` in the RepostKit folder (git-ignored) and set `YTDLP_COOKIES_FILE=./cookies.txt`.
 Cookies are credentials: keep the file private, and expect them to expire.
 
-## 9. First live end-to-end test
+## 9. Optional: Instagram publishing
+
+Follow [INSTAGRAM_PUBLISHING.md](INSTAGRAM_PUBLISHING.md) to create a Meta app and a Page
+access token, then add `INSTAGRAM_ACCESS_TOKEN` and `INSTAGRAM_USER_ID` to `.env` and
+restart. Without them, everything else works as before.
+
+## 10. First live end-to-end test
 
 1. `python -m app check` → every line ✔ (FFmpeg lines may show `!` if not installed).
 2. `python -m app` → log shows `Connected to Telegram as @yourbot` and
@@ -145,3 +151,35 @@ Cookies are credentials: keep the file private, and expect them to expire.
 10. Restart the bot → `/library` still lists your videos; `/health` shows TikTok/Instagram
     "verified".
 11. `/health` → **📤 Export Diagnostic Report** → open the file and confirm no token appears.
+
+### Testing X / Twitter (V1.1)
+
+1. In the X app tap **Share → Telegram → your bot** on a post with a video (or copy the link
+   and paste it). Links with `?s=20&t=…`, `twitter.com`, `mobile.twitter.com` and `t.co`
+   short links all work.
+2. The card shows **Source: 𝕏 X (Twitter)** and the poster's handle as creator.
+3. For a post with several videos, the card says so and offers **➕ Video 2/N** buttons;
+   each collects that video as its own library item.
+4. Share the same post again (e.g. the `twitter.com` form) → **♻️ Video already exists**.
+5. `/health` → **X (Twitter) extraction: verified**. Library → 🌐 filter → *X (Twitter)*.
+6. Optional automated check (real network, read-only):
+   `REPOSTKIT_LIVE_X_URL=https://x.com/<user>/status/<id> pytest -m live -k x -v`.
+
+Protected or age-restricted posts fail with "requires a login" (RepostKit doesn't bypass
+it); deleted posts fail with "not found". Both keep the link for **🔁 Retry**.
+
+## 11. Restarting after an update
+
+```bash
+git pull                                  # or download the new release
+# local:  stop the bot (Ctrl+C or your service), then
+pip install -r requirements.txt
+python -m app check
+python -m app
+# Docker:
+docker compose build --pull && docker compose up -d
+```
+
+The database upgrades itself on first start (V1.1 adds new tables/columns only; existing
+videos, queue, captions and settings are kept). Make a copy of `DATA_DIR` first if you like
+— with the bot stopped, copy the whole folder.

@@ -24,7 +24,10 @@ async def _send(message: Message, screen: tuple) -> None:
 @router.message(Command("menu"))
 async def cmd_menu(message: Message, state: FSMContext, app: AppContext) -> None:
     await state.set_state(None)
-    await _send(message, await screens.dashboard(app))
+    text, kb = await screens.dashboard(app)
+    sent = await message.answer(text, reply_markup=kb)
+    await app.presenter.tag(sent, "dashboard")
+    await app.chat.previous_dashboards(message.chat.id, keep=sent.message_id)
 
 
 @router.message(Command("help"))
@@ -41,7 +44,17 @@ async def cmd_cancel(message: Message, state: FSMContext, app: AppContext) -> No
     prompt = data.get("prompt_msg")
     if prompt:
         await delete_quietly(message.bot, message.chat.id, prompt)  # type: ignore[arg-type]
-    await message.answer("✖️ Cancelled." if current else "Nothing to cancel. Open /menu.")
+    await app.presenter.send_temp(
+        message.chat.id, "✖️ Cancelled." if current else "Nothing to cancel. Open /menu."
+    )
+
+
+@router.message(Command("cleanup"))
+async def cmd_cleanup(message: Message, state: FSMContext, app: AppContext) -> None:
+    await state.set_state(None)
+    text, kb = await screens.chat_cleanup_confirm(app, message.chat.id, None)
+    sent = await message.answer(text, reply_markup=kb)
+    await app.presenter.tag(sent, "temp")
 
 
 @router.message(Command("review"))
@@ -96,7 +109,8 @@ async def on_nav(cb: CallbackQuery, callback_data: Nav, state: FSMContext, app: 
     await state.set_state(None)
     toast = None
     if to == "home":
-        await show_screen(cb, app, *(await screens.dashboard(app)))
+        shown = await show_screen(cb, app, *(await screens.dashboard(app)))
+        await app.presenter.tag(shown, "dashboard")
     elif to == "review":
         toast = await show_review(cb, app, 0)
     elif to == "queue":
@@ -124,6 +138,10 @@ async def on_nav(cb: CallbackQuery, callback_data: Nav, state: FSMContext, app: 
         return
     elif to == "help":
         await show_screen(cb, app, *screens.help_screen())
+    elif to == "ig":
+        from app.bot.handlers.publish import instagram_status_screen
+
+        await show_screen(cb, app, *(await instagram_status_screen(app)))
     else:
         await safe_answer(cb, "Unknown screen.")
         return

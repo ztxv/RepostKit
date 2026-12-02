@@ -8,6 +8,7 @@ Telegram — see ``app.services.settings``.
 from __future__ import annotations
 
 import re
+from datetime import date
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -53,6 +54,52 @@ class Config(BaseSettings):
     ffmpeg_path: str | None = None
     ffprobe_path: str | None = None
     ytdlp_cookies_file: Path | None = None
+
+    # Optional: official Instagram publishing (V1.1). RepostKit works fully without these.
+    instagram_access_token: SecretStr | None = None
+    instagram_user_id: str | None = None
+    instagram_login_type: str = "facebook"
+    instagram_api_version: str = "v27.0"
+    instagram_token_expires_at: date | None = None
+    instagram_share_to_feed: bool = True
+
+    @field_validator("instagram_user_id")
+    @classmethod
+    def _check_ig_user(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip()
+        if not re.fullmatch(r"\d{5,30}", value):
+            raise ValueError(
+                "must be the numeric Instagram professional account ID (see "
+                "docs/INSTAGRAM_PUBLISHING.md), not a @username"
+            )
+        return value
+
+    @field_validator("instagram_access_token")
+    @classmethod
+    def _check_ig_token(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is None:
+            return None
+        token = value.get_secret_value().strip()
+        if len(token) < 20 or not re.fullmatch(r"[A-Za-z0-9_\-|.]+", token):
+            raise ValueError("does not look like a Meta access token")
+        return SecretStr(token)
+
+    @field_validator("instagram_login_type")
+    @classmethod
+    def _check_ig_login(cls, value: str) -> str:
+        value = value.strip().lower()
+        if value not in ("facebook", "instagram"):
+            raise ValueError("must be 'facebook' (recommended) or 'instagram'")
+        return value
+
+    @field_validator("instagram_api_version")
+    @classmethod
+    def _check_ig_version(cls, value: str) -> str:
+        if not re.fullmatch(r"v\d{1,3}\.\d", value.strip()):
+            raise ValueError("must look like v27.0")
+        return value.strip()
 
     @field_validator("telegram_bot_token")
     @classmethod
@@ -108,9 +155,20 @@ class Config(BaseSettings):
         return self.max_file_size_mb * 1024 * 1024
 
     @property
+    def instagram_configured(self) -> bool:
+        return bool(self.instagram_access_token and self.instagram_user_id)
+
+    @property
+    def instagram_partially_configured(self) -> bool:
+        return bool(self.instagram_access_token) != bool(self.instagram_user_id)
+
+    @property
     def secret_values(self) -> list[str]:
         """Values that must never appear in logs or diagnostic exports."""
-        return [self.telegram_bot_token.get_secret_value()]
+        values = [self.telegram_bot_token.get_secret_value()]
+        if self.instagram_access_token:
+            values.append(self.instagram_access_token.get_secret_value())
+        return values
 
 
 def parse_owner_ids(raw: str) -> frozenset[int]:
@@ -130,6 +188,8 @@ def parse_owner_ids(raw: str) -> frozenset[int]:
 _FRIENDLY = {
     "telegram_bot_token": "TELEGRAM_BOT_TOKEN",
     "telegram_owner_id": "TELEGRAM_OWNER_ID",
+    "instagram_access_token": "INSTAGRAM_ACCESS_TOKEN",
+    "instagram_user_id": "INSTAGRAM_USER_ID",
 }
 
 

@@ -1,11 +1,13 @@
 from app.database.db import Database
 from app.database.models import Job, JobStatus, MediaItem, MediaStatus
 from app.database.repositories import (
+    ChatMessageRepository,
     EventRepository,
     HashtagRepository,
     JobRepository,
     MediaRepository,
     PresetRepository,
+    PublicationRepository,
     SettingsRepository,
 )
 
@@ -21,6 +23,8 @@ class Repositories:
         self.hashtags = HashtagRepository(db)
         self.settings = SettingsRepository(db)
         self.events = EventRepository(db)
+        self.publications = PublicationRepository(db)
+        self.messages = ChatMessageRepository(db)
 
 
 __all__ = [

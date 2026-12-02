@@ -7,16 +7,19 @@ from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 
 from app.bot import screens
-from app.bot.callbacks import Set, Stor, Tz
+from app.bot.callbacks import ChatC, Ntf, Set, Stor, Tz
 from app.bot.handlers.util import delete_quietly, msg_of, safe_answer, show_screen
 from app.bot.routes import Routes
 from app.bot.states import Input
 from app.context import AppContext
 from app.services.settings import (
+    CARD_CLEANUP_CHOICES,
     CONCURRENCY_CHOICES,
+    NOTIFICATION_EVENTS,
     PREVIEW_CHOICES,
     QUALITY_CHOICES,
     RETENTION_CHOICES,
+    TEMP_MESSAGE_CHOICES,
     next_choice,
 )
 from app.utils.text import esc, fmt_size
@@ -60,11 +63,86 @@ async def on_setting(cb: CallbackQuery, callback_data: Set, app: AppContext) -> 
         await show_screen(cb, app, *(await screens.storage_screen(app)))
         await safe_answer(cb)
         return
+    elif k == "ntf":
+        await show_screen(cb, app, *screens.notifications_screen(app))
+        await safe_answer(cb)
+        return
+    elif k == "chat":
+        await show_screen(cb, app, *(await screens.chat_cleanup_screen(app, _chat_id(cb))))
+        await safe_answer(cb)
+        return
+    elif k == "ig":
+        from app.bot.handlers.publish import instagram_status_screen
+
+        await show_screen(cb, app, *(await instagram_status_screen(app)))
+        await safe_answer(cb)
+        return
     else:
         await safe_answer(cb, "Unknown setting.")
         return
     await show_screen(cb, app, *screens.settings_screen(app))
     await safe_answer(cb, "Saved")
+
+
+def _chat_id(cb: CallbackQuery) -> int:
+    msg = msg_of(cb)
+    return msg.chat.id if msg else cb.from_user.id
+
+
+@router.callback_query(Ntf.filter())
+async def on_notification(cb: CallbackQuery, callback_data: Ntf, app: AppContext) -> None:
+    key = screens.NOTIFY_KEYS.get(callback_data.k)
+    if key is None:
+        await safe_answer(cb, "Unknown setting.")
+        return
+    modes = NOTIFICATION_EVENTS[key][1]
+    await app.settings.update(**{key: next_choice(modes, app.settings.current.notify_mode(key))})
+    await show_screen(cb, app, *screens.notifications_screen(app))
+    await safe_answer(cb, "Saved")
+
+
+@router.callback_query(ChatC.filter())
+async def on_chat_cleanup(cb: CallbackQuery, callback_data: ChatC, app: AppContext) -> None:
+    a = callback_data.a
+    s = app.settings.current
+    chat_id = _chat_id(cb)
+    msg = msg_of(cb)
+    keep = msg.message_id if msg else None
+    toast: str | None = "Saved"
+    if a == "tmp":
+        await app.settings.update(
+            temp_message_minutes=next_choice(TEMP_MESSAGE_CHOICES, s.temp_message_minutes)
+        )
+    elif a == "card":
+        await app.settings.update(
+            card_cleanup_hours=next_choice(CARD_CLEANUP_CHOICES, s.card_cleanup_hours)
+        )
+    elif a == "link":
+        await app.settings.update(delete_link_messages=not s.delete_link_messages)
+    elif a == "dash":
+        await app.settings.update(replace_dashboard=not s.replace_dashboard)
+    elif a == "ask":
+        await show_screen(cb, app, *(await screens.chat_cleanup_confirm(app, chat_id, keep)))
+        await safe_answer(cb)
+        return
+    elif a == "run":
+        await safe_answer(cb, "🧽 Cleaning up…")
+        result = await app.chat.cleanup_now(chat_id, [keep] if keep else [])
+        summary = f"🧽 Removed {result.deleted} message(s)."
+        if result.skipped_old:
+            summary += f" {result.skipped_old} were too old for Telegram to delete."
+        if result.failed:
+            summary += f" {result.failed} couldn't be removed right now."
+        text, kb = await screens.chat_cleanup_screen(app, chat_id)
+        await show_screen(cb, app, f"{summary}\n\n{text}", kb)
+        return
+    elif a == "view":
+        toast = None
+    else:
+        await safe_answer(cb, "Unknown action.")
+        return
+    await show_screen(cb, app, *(await screens.chat_cleanup_screen(app, chat_id)))
+    await safe_answer(cb, toast)
 
 
 @router.callback_query(Tz.filter())

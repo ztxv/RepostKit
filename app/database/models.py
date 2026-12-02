@@ -128,6 +128,7 @@ class MediaItem:
     job_id: int | None
     created_at: str
     updated_at: str
+    media_count: int | None = None  # videos in the source post (X), when more than one
 
     @classmethod
     def from_row(cls, row) -> MediaItem:
@@ -207,6 +208,85 @@ class HashtagGroup:
 
     @classmethod
     def from_row(cls, row) -> HashtagGroup:
+        return _from_row(cls, row)
+
+
+class PublicationStatus(StrEnum):
+    PREPARING = "PREPARING"
+    UPLOADING = "UPLOADING"
+    PROCESSING = "PROCESSING"
+    PUBLISHING = "PUBLISHING"
+    PUBLISHED = "PUBLISHED"
+    FAILED = "FAILED"
+    UNCERTAIN = "UNCERTAIN"  # the publish request's outcome is unknown; must be reconciled
+
+
+OPEN_PUBLICATION_STATUSES = frozenset(
+    {
+        PublicationStatus.PREPARING,
+        PublicationStatus.UPLOADING,
+        PublicationStatus.PROCESSING,
+        PublicationStatus.PUBLISHING,
+        PublicationStatus.UNCERTAIN,
+    }
+)
+# Statuses during which work is still running in this process (UNCERTAIN waits for the user).
+RUNNING_PUBLICATION_STATUSES = OPEN_PUBLICATION_STATUSES - {PublicationStatus.UNCERTAIN}
+
+
+@dataclass
+class Publication:
+    id: int
+    media_id: int
+    target: str
+    account_id: str | None
+    account_name: str | None
+    status: str
+    caption: str
+    source_variant: str | None
+    container_id: str | None
+    container_status: str | None
+    publish_requested_at: str | None
+    remote_media_id: str | None
+    permalink: str | None
+    published_at: str | None
+    error_code: str | None
+    error_subcode: str | None
+    error_message: str | None
+    error_detail: str | None
+    chat_id: int | None
+    status_message_id: int | None
+    created_at: str
+    updated_at: str
+    finished_at: str | None
+
+    @classmethod
+    def from_row(cls, row) -> Publication:
+        return _from_row(cls, row)
+
+    @property
+    def pub_status(self) -> PublicationStatus:
+        return PublicationStatus(self.status)
+
+    @property
+    def is_open(self) -> bool:
+        return self.pub_status in OPEN_PUBLICATION_STATUSES
+
+
+@dataclass
+class ChatMessage:
+    id: int
+    chat_id: int
+    message_id: int
+    kind: str
+    media_id: int | None
+    job_id: int | None
+    sent_at: str
+    delete_at: str | None
+    deleted_at: str | None
+
+    @classmethod
+    def from_row(cls, row) -> ChatMessage:
         return _from_row(cls, row)
 
 

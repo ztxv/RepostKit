@@ -339,6 +339,44 @@ class MediaTools:
             dst.unlink(missing_ok=True)
         return ok
 
+    async def remux_faststart(self, src: Path, dst: Path) -> bool:
+        """Lossless copy into MP4 with the moov atom first (Instagram requires it).
+
+        Streams are copied, never re-encoded, so quality is identical to the original.
+        Returns False (and leaves no file) if FFmpeg is unavailable or the copy fails.
+        """
+        if not self.ffmpeg:
+            return False
+        args = [
+            self.ffmpeg,
+            "-hide_banner",
+            "-nostdin",
+            "-y",
+            "-loglevel",
+            "error",
+            "-i",
+            str(src),
+            "-map",
+            "0:v:0",
+            "-map",
+            "0:a:0?",
+            "-c",
+            "copy",
+            "-movflags",
+            "+faststart",
+            str(dst),
+        ]
+        try:
+            result = await run_process(args, timeout=self.timeout)
+        except ProcTimeout:
+            dst.unlink(missing_ok=True)
+            return False
+        ok = result.returncode == 0 and dst.is_file() and dst.stat().st_size > 0
+        if not ok:
+            log.warning("Faststart remux failed: %s", result.stderr[-500:])
+            dst.unlink(missing_ok=True)
+        return ok
+
 
 def preview_scale(width: int | None, height: int | None, target: int) -> str:
     """Scale so the *smaller* side is at most ``target`` px, keeping aspect and even sizes."""

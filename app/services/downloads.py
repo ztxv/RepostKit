@@ -396,6 +396,7 @@ class DownloadService:
                 thumbnail_path=self.storage.rel(thumb_path) if thumb_path else None,
                 preview_note=preview_note,
                 job_id=job.id,
+                media_count=result.extra.get("media_count"),
             )
         except BaseException:
             for p in created:

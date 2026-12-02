@@ -17,6 +17,11 @@ _SECRET_KEYS = (
 _PATTERNS: list[tuple[re.Pattern[str], str]] = [
     # Telegram bot tokens (also when embedded in API URLs: /bot123:ABC/...)
     (re.compile(r"(?<!\d)\d{6,12}:[A-Za-z0-9_-]{30,}"), "<redacted:bot-token>"),
+    # Meta access tokens (Facebook "EAA…", Instagram "IGQ…"/"IGAA…"), wherever they appear
+    (
+        re.compile(r"\b(?:EAA[A-Za-z0-9]{20,}|IG[A-Z]{2}[A-Za-z0-9_-]{20,})"),
+        "<redacted:meta-token>",
+    ),
     # Authorization headers (with or without a scheme)
     (
         re.compile(

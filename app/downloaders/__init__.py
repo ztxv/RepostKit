@@ -13,14 +13,15 @@ from app.downloaders.base import (
 from app.downloaders.instagram import InstagramAdapter
 from app.downloaders.tiktok import TikTokAdapter
 from app.downloaders.urls import LinkParser
+from app.downloaders.x import XAdapter
 
 
 def default_adapters() -> list[PlatformAdapter]:
-    return [TikTokAdapter(), InstagramAdapter()]
+    return [TikTokAdapter(), InstagramAdapter(), XAdapter()]
 
 
-PLATFORM_NAMES = {"tiktok": "TikTok", "instagram": "Instagram"}
-PLATFORM_EMOJI = {"tiktok": "🎵", "instagram": "📸"}
+PLATFORM_NAMES = {"tiktok": "TikTok", "instagram": "Instagram", "x": "X (Twitter)"}
+PLATFORM_EMOJI = {"tiktok": "🎵", "instagram": "📸", "x": "𝕏"}
 
 
 def platform_name(platform: str | None) -> str:
@@ -41,6 +42,7 @@ __all__ = [
     "TikTokAdapter",
     "UnsafeUrl",
     "UnsupportedUrl",
+    "XAdapter",
     "default_adapters",
     "platform_name",
 ]

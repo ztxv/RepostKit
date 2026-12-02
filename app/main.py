@@ -25,15 +25,19 @@ from app import APP_NAME, TAGLINE, __version__
 from app.bot.handlers import build_router
 from app.bot.middleware import OwnerOnlyMiddleware
 from app.bot.presenter import Presenter
+from app.bot.tracking import MessageTracker, make_deleter
 from app.config import Config, ConfigError, load_config
 from app.context import AppContext
 from app.database import Database, Repositories
 from app.downloaders import LinkParser, default_adapters
 from app.downloaders.ytdlp import ytdlp_version
+from app.publishers.instagram import InstagramClient
 from app.services.captions import CaptionService
+from app.services.chat_cleanup import ChatCleanupService
 from app.services.diagnostics import DiagnosticsService
 from app.services.downloads import DownloadService, PipelineConfig
 from app.services.media import MediaTools
+from app.services.publishing import PublishingService
 from app.services.queue import QueueService, ReminderService
 from app.services.settings import AppSettings, SettingsService
 from app.services.storage import CleanupService, Storage
@@ -55,6 +59,8 @@ COMMANDS = [
     BotCommand(command="captions", description="Caption presets & hashtags"),
     BotCommand(command="settings", description="Preferences"),
     BotCommand(command="health", description="Diagnostics"),
+    BotCommand(command="instagram", description="Instagram publishing status"),
+    BotCommand(command="cleanup", description="Tidy up this chat"),
     BotCommand(command="help", description="How RepostKit works"),
     BotCommand(command="cancel", description="Cancel the current input"),
 ]
@@ -79,7 +85,26 @@ def config_summary(config: Config, media: MediaTools) -> dict[str, str]:
         "FFMPEG": f"found ({media.source('ffmpeg')})" if media.ffmpeg else "missing",
         "FFPROBE": f"found ({media.source('ffprobe')})" if media.ffprobe else "missing",
         "YTDLP_COOKIES_FILE": "set" if config.ytdlp_cookies_file else "not set",
+        "INSTAGRAM_ACCESS_TOKEN": "set" if config.instagram_access_token else "not set",
+        "INSTAGRAM_USER_ID": "set" if config.instagram_user_id else "not set",
+        "INSTAGRAM_LOGIN_TYPE": config.instagram_login_type,
+        "INSTAGRAM_API_VERSION": config.instagram_api_version,
+        "INSTAGRAM_TOKEN_EXPIRES_AT": config.instagram_token_expires_at.isoformat()
+        if config.instagram_token_expires_at
+        else "not set",
+        "INSTAGRAM_SHARE_TO_FEED": str(config.instagram_share_to_feed),
     }
+
+
+def make_instagram_client(config: Config) -> InstagramClient | None:
+    if not config.instagram_configured:
+        return None
+    return InstagramClient(
+        access_token=config.instagram_access_token.get_secret_value(),  # type: ignore[union-attr]
+        user_id=config.instagram_user_id,  # type: ignore[arg-type]
+        login_type=config.instagram_login_type,
+        api_version=config.instagram_api_version,
+    )
 
 
 def make_bot(config: Config) -> Bot:
@@ -131,6 +156,17 @@ async def build_context(config: Config, storage: Storage) -> AppContext:
         ),
         redactor=redactor,
     )
+    publishing = PublishingService(
+        repos=repos,
+        storage=storage,
+        media_tools=media_tools,
+        client=make_instagram_client(config),
+        share_to_feed=config.instagram_share_to_feed,
+        token_expires_at=config.instagram_token_expires_at,
+        partially_configured=config.instagram_partially_configured,
+        redactor=redactor,
+    )
+    chat = ChatCleanupService(repos.messages, repos.media, repos.publications, settings)
     diagnostics = DiagnosticsService(
         repos=repos,
         storage=storage,
@@ -138,6 +174,8 @@ async def build_context(config: Config, storage: Storage) -> AppContext:
         settings=settings,
         secrets=secrets,
         config_summary=config_summary(config, media_tools),
+        publishing=publishing,
+        chat=chat,
     )
     return AppContext(
         config=config,
@@ -148,9 +186,11 @@ async def build_context(config: Config, storage: Storage) -> AppContext:
         parser=parser,
         captions=captions,
         queue=QueueService(repos.media, repos.events, settings),
-        cleanup=CleanupService(storage, repos.media, repos.events, settings),
+        cleanup=CleanupService(storage, repos.media, repos.events, settings, repos.publications),
         downloads=downloads,
         diagnostics=diagnostics,
+        publishing=publishing,
+        chat=chat,
     )
 
 
@@ -158,11 +198,18 @@ async def maintenance_loop(app: AppContext) -> None:
     last_maintenance: float | None = None
     while True:
         app.storage.touch_heartbeat()
+        try:
+            await app.chat.sweep()
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("Chat cleanup sweep failed")
         if last_maintenance is None or time.monotonic() - last_maintenance >= MAINTENANCE_INTERVAL:
             last_maintenance = time.monotonic()
             try:
                 active = {job.id for job in await app.repos.jobs.active()}
                 app.storage.cleanup_temp(active, min_age_seconds=3600)
+                await app.cleanup.finish_interrupted_discards()
                 s = app.settings.current
                 if s.auto_cleanup and s.retention_days > 0:
                     count, _ = await app.cleanup.run_retention()
@@ -208,6 +255,9 @@ async def run(config: Config) -> None:
     presenter = Presenter(bot, app)
     app.presenter = presenter
     app.downloads.observer = presenter
+    app.publishing.observer = presenter
+    app.chat.deleter = make_deleter(bot)
+    bot.session.middleware(MessageTracker(app.chat))
 
     async def telegram_check() -> tuple[bool, str]:
         try:
@@ -243,6 +293,15 @@ async def run(config: Config) -> None:
             app.repos.media, app.repos.events, app.settings, presenter.send_reminder
         )
         await app.downloads.resume_interrupted()
+        try:
+            await app.publishing.resume_interrupted()
+        except Exception:
+            log.exception("Could not settle interrupted publications")
+        if app.publishing.configured:
+            log.info(
+                "Instagram publishing configured (%s login); manual publishing only",
+                config.instagram_login_type,
+            )
         tasks.append(asyncio.create_task(reminders.run_forever(), name="reminders"))
         tasks.append(asyncio.create_task(maintenance_loop(app), name="maintenance"))
         log.info("RepostKit is running. Open your bot in Telegram and send /start.")
@@ -252,6 +311,7 @@ async def run(config: Config) -> None:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
         await app.downloads.shutdown()
+        await app.publishing.shutdown()
         await app.repos.db.close()
         await bot.session.close()
         log.info("RepostKit stopped.")
@@ -285,6 +345,15 @@ async def check(config: Config) -> int:
         else:
             print(f"  ! {name}: NOT FOUND (install FFmpeg or set {name.upper()}_PATH)")
     print(f"  ✔ yt-dlp: {ytdlp_version()}")
+    if config.instagram_configured:
+        print(
+            f"  ✔ Instagram publishing: configured ({config.instagram_login_type} login) — "
+            "open 📲 Instagram in Telegram to verify the connection"
+        )
+    elif config.instagram_partially_configured:
+        print("  ! Instagram publishing: set BOTH INSTAGRAM_ACCESS_TOKEN and INSTAGRAM_USER_ID")
+    else:
+        print("  · Instagram publishing: not configured (optional)")
     bot = make_bot(config)
     try:
         username = await connect_telegram(bot)

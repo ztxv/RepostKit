@@ -61,21 +61,40 @@ def classify_error(stderr: str, returncode: int) -> DownloadError:
         code = ErrorCode.UNSUPPORTED
     elif "max-filesize" in low or "larger than max" in low:
         code = ErrorCode.TOO_LARGE
-    elif "private" in low and ("video" in low or "account" in low or "content" in low):
+    elif re.search(r"video #\d+ is unavailable|media #\d+ is not a video", low):
+        code = ErrorCode.NO_VIDEO  # X: the requested media number is missing or a photo
+    elif "protected tweet" in low or (
+        "private" in low and ("video" in low or "account" in low or "content" in low)
+    ):
         code = ErrorCode.PRIVATE
     elif any(
-        k in low for k in ("login required", "log in", "login_required", "cookies", "sign in")
+        k in low
+        for k in (
+            "login required",
+            "log in",
+            "login_required",
+            "cookies",
+            "sign in",
+            "requires authentication",
+        )
     ):
         code = ErrorCode.LOGIN_REQUIRED
     elif re.search(r"http error 429|too many requests|rate[- ]limit", low):
         code = ErrorCode.RATE_LIMITED
     elif re.search(
         r"http error 404|not found|video unavailable|has been removed|no longer available"
-        r"|does not exist",
+        r"|does not exist|tweet is unavailable|post is unavailable",
         low,
     ):
         code = ErrorCode.NOT_FOUND
-    elif "no video formats found" in low or "there is no video in this post" in low:
+    elif any(
+        k in low
+        for k in (
+            "no video formats found",
+            "there is no video in this post",
+            "no video could be found",
+        )
+    ):
         code = ErrorCode.NO_VIDEO
     elif re.search(
         r"timed out|timeout|connection reset|temporary failure|name resolution|getaddrinfo"

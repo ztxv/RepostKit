@@ -20,8 +20,24 @@ from app.database import JobStatus, Repositories
 from app.database.models import ACTIVE_JOB_STATUSES
 from app.downloaders import PLATFORM_NAMES
 from app.downloaders.ytdlp import ytdlp_version
+from app.services.chat_cleanup import ChatCleanupService
 from app.services.media import MediaTools
-from app.services.settings import SettingsService
+from app.services.publishing import (
+    AUTH_EXPIRED,
+    CONNECTED,
+    NOT_CONFIGURED,
+    UNAVAILABLE,
+    UNVERIFIED,
+    VERIFIED,
+    PublishingService,
+)
+from app.services.settings import (
+    NOTIFICATION_EVENTS,
+    SettingsService,
+    hours_label,
+    minutes_label,
+    retention_label,
+)
 from app.services.storage import Storage
 from app.utils.logsetup import tail_log
 from app.utils.redact import redact
@@ -91,7 +107,11 @@ class DiagnosticsService:
         config_summary: dict[str, str],
         telegram_check: TelegramCheck | None = None,
         started_at: float | None = None,
+        publishing: PublishingService | None = None,
+        chat: ChatCleanupService | None = None,
     ) -> None:
+        self.publishing = publishing
+        self.chat = chat
         self.repos = repos
         self.storage = storage
         self.media_tools = media_tools
@@ -207,8 +227,68 @@ class DiagnosticsService:
         active = await self.repos.jobs.count_by_status([s.value for s in ACTIVE_JOB_STATUSES])
         failed = await self.repos.jobs.count_by_status([JobStatus.FAILED.value])
         report.add("Jobs", WARN if failed else OK, f"{active} in progress · {failed} failed")
-        report.add("Instagram publishing", INFO, "not configured — planned for V1.1")
+        await self._publishing_checks(report)
+        s = self.settings.current
+        silent = [
+            label
+            for key, (label, _modes) in NOTIFICATION_EVENTS.items()
+            if s.notify_mode(key) != "notify"
+        ]
+        report.add(
+            "Notifications",
+            INFO,
+            "all events notify" if not silent else "quiet/off: " + ", ".join(silent),
+        )
+        chat_parts = [
+            f"temporary notices {minutes_label(s.temp_message_minutes).lower()}",
+            f"video cards {hours_label(s.card_cleanup_hours).lower()}",
+            f"link messages {'removed' if s.delete_link_messages else 'kept'}",
+        ]
+        report.add("Chat cleanup", INFO, " · ".join(chat_parts))
+        retention = (
+            f"retention {retention_label(s.retention_days)}, automatic cleanup "
+            f"{'on' if s.auto_cleanup else 'off'}"
+        )
+        report.add("Media retention", INFO, retention)
         return report
+
+    async def _publishing_checks(self, report: HealthReport) -> None:
+        pub = self.publishing
+        if pub is None:
+            report.add("Instagram publishing", INFO, "not configured (optional)")
+            return
+        status = await pub.connection_status()
+        level = {
+            NOT_CONFIGURED: INFO,
+            UNVERIFIED: INFO,
+            CONNECTED: OK,
+            VERIFIED: OK,
+            AUTH_EXPIRED: FAIL,
+            UNAVAILABLE: WARN,
+        }[status.state]
+        if status.state == NOT_CONFIGURED and pub.partially_configured:
+            level = WARN
+        detail = status.label.split(" ", 1)[1]
+        if status.state != NOT_CONFIGURED:
+            detail += f" — {status.detail}"
+        report.add("Instagram publishing", level, detail)
+        for warning in status.warnings:
+            report.add("Instagram token", WARN, warning)
+        if status.state == NOT_CONFIGURED:
+            return
+        repo = self.repos.publications
+        open_count = await repo.count_by_status(
+            ["PREPARING", "UPLOADING", "PROCESSING", "PUBLISHING"]
+        )
+        uncertain = await repo.count_by_status(["UNCERTAIN"])
+        failed = await repo.count_by_status(["FAILED"])
+        last = await repo.last_published()
+        last_txt = f"last published {fmt_ago(from_iso(last.published_at))}" if last else "none yet"
+        report.add(
+            "Publishing jobs",
+            WARN if uncertain else OK,
+            f"{open_count} in progress · {uncertain} uncertain · {failed} failed · {last_txt}",
+        )
 
     async def build_report(self) -> str:
         """Plain-text diagnostic report, sanitised for sharing with a developer."""
@@ -260,6 +340,32 @@ class DiagnosticsService:
                 f"   message: {job.error_message}",
                 "   detail:",
                 *[f"     {ln}" for ln in (job.error_detail or "(none)").splitlines()[-40:]],
+            ]
+
+        lines += ["", "== Instagram publications (recent) =="]
+        pubs = await self.repos.publications.list_by_status(
+            [
+                "FAILED",
+                "UNCERTAIN",
+                "PUBLISHED",
+                "PREPARING",
+                "UPLOADING",
+                "PROCESSING",
+                "PUBLISHING",
+            ],
+            limit=15,
+        )
+        if not pubs:
+            lines.append("(none)")
+        for p in pubs:
+            lines += [
+                f"-- Publication #{p.id} · video #{p.media_id} · {p.status} · "
+                f"error {p.error_code or '-'}" + (f"/{p.error_subcode}" if p.error_subcode else ""),
+                f"   created {p.created_at} · finished {p.finished_at} · "
+                f"container {'set' if p.container_id else 'none'} ({p.container_status or '-'})"
+                f" · variant {p.source_variant or '-'}",
+                f"   message: {p.error_message or '-'}",
+                f"   detail: {p.error_detail or '-'}",
             ]
 
         lines += ["", "== Recent events =="]

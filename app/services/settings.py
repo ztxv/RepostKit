@@ -23,6 +23,41 @@ def retention_label(days: int) -> str:
     return "Indefinitely" if days == 0 else f"{days} days"
 
 
+# ---- notifications ----------------------------------------------------------------------
+# "notify" = normal message with sound/vibration, "silent" = delivered with Telegram's
+# disable_notification flag (no sound), "off" = no message at all (only where safe).
+NOTIFY = "notify"
+SILENT = "silent"
+OFF = "off"
+NOTIFY_LABELS = {NOTIFY: "🔔 Notify", SILENT: "🔕 Silent", OFF: "✖️ Off"}
+
+# key → (label, allowed modes). "Off" is only offered where nothing important is lost:
+# a failed download stays in Failed Jobs, a duplicate is simply not collected again.
+NOTIFICATION_EVENTS: dict[str, tuple[str, tuple[str, ...]]] = {
+    "notify_download_started": ("Download started", (SILENT, NOTIFY, OFF)),
+    "notify_download_completed": ("Download completed", (NOTIFY, SILENT)),
+    "notify_download_failed": ("Download failed", (NOTIFY, SILENT)),
+    "notify_duplicate": ("Duplicate detected", (SILENT, NOTIFY, OFF)),
+    "notify_reminder": ("Posting reminder", (NOTIFY, SILENT)),
+    "notify_publish_success": ("Publication successful", (NOTIFY, SILENT)),
+    "notify_publish_failed": ("Publication failed", (NOTIFY, SILENT)),
+}
+
+# ---- Telegram chat cleanup --------------------------------------------------------------
+# Telegram lets a bot delete messages only while they are less than 48 hours old, so every
+# automatic delay stays well inside that window.
+TEMP_MESSAGE_CHOICES = (0, 1, 5, 30)  # minutes; 0 = keep
+CARD_CLEANUP_CHOICES = (0, 1, 6, 24)  # hours; 0 = keep
+
+
+def minutes_label(minutes: int) -> str:
+    return "Keep" if minutes == 0 else f"after {minutes} min"
+
+
+def hours_label(hours: int) -> str:
+    return "Keep" if hours == 0 else f"after {hours} h"
+
+
 @dataclass(frozen=True)
 class AppSettings:
     download_quality: str = "original"
@@ -38,6 +73,22 @@ class AppSettings:
     auto_cleanup: bool = False
     max_concurrent_downloads: int = 2
     seeded: bool = False
+    # V1.1 notifications (recommended defaults: progress quiet, outcomes audible)
+    notify_download_started: str = SILENT
+    notify_download_completed: str = NOTIFY
+    notify_download_failed: str = NOTIFY
+    notify_duplicate: str = SILENT
+    notify_reminder: str = NOTIFY
+    notify_publish_success: str = NOTIFY
+    notify_publish_failed: str = NOTIFY
+    # V1.1 Telegram chat cleanup (all off by default: V1.0 behaviour is unchanged)
+    temp_message_minutes: int = 0
+    card_cleanup_hours: int = 0
+    delete_link_messages: bool = False
+    replace_dashboard: bool = False
+
+    def notify_mode(self, key: str) -> str:
+        return getattr(self, key)
 
     @property
     def tz(self) -> ZoneInfo:
@@ -71,9 +122,20 @@ def validate_setting(key: str, value: Any) -> Any:
         "error_notifications",
         "auto_cleanup",
         "seeded",
+        "delete_link_messages",
+        "replace_dashboard",
     ):
         if not isinstance(value, bool):
             raise ValueError(f"{key} must be on/off")
+    elif key in NOTIFICATION_EVENTS:
+        if value not in NOTIFICATION_EVENTS[key][1]:
+            raise ValueError(f"invalid notification mode for {key}")
+    elif key == "temp_message_minutes":
+        if value not in TEMP_MESSAGE_CHOICES:
+            raise ValueError("invalid temporary-message cleanup delay")
+    elif key == "card_cleanup_hours":
+        if value not in CARD_CLEANUP_CHOICES:
+            raise ValueError("invalid video-card cleanup delay")
     elif key == "retention_days":
         if value not in RETENTION_CHOICES:
             raise ValueError("invalid retention period")

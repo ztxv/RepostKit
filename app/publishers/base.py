@@ -1,62 +1,60 @@
-"""Extension point for future direct publishing (planned for V1.1: Instagram Graph API).
+"""Publisher interface: the platform-specific half of direct publishing.
 
-V1 ships **no** publisher. RepostKit never reports a publication that did not happen;
-the only "published" state in V1 is the owner manually marking a video as published.
+V1.0 shipped only this extension point. V1.1 implements it for Instagram Reels
+(``app.publishers.instagram.InstagramClient``) and drives it from
+``app.services.publishing.PublishingService``, which owns state, persistence, duplicate
+prevention and reconciliation. A future publisher (e.g. TikTok) implements the same shape::
 
-A future implementation (see docs/INSTAGRAM_PUBLISHING.md) would roughly do::
+    account()                      → who we would publish as
+    create_reels_container(...)    → (container id, upload URI)   persisted immediately
+    upload(uri, file)              → bytes delivered
+    container_status(id)           → IN_PROGRESS | FINISHED | ERROR | EXPIRED | PUBLISHED
+    publish(container id)          → remote media id               the only non-idempotent step
+    media(id) / recent_media()     → permalink, and reconciliation of uncertain outcomes
 
-    await publisher.validate_account()
-    upload = await publisher.upload(video_path, caption)        # create container + upload
-    while (await publisher.processing_status(upload)).state == "IN_PROGRESS": ...
-    result = await publisher.publish(upload)                     # media_publish
-    await publisher.result(result.publish_id)                    # permalink etc.
+RepostKit never reports a publication the platform did not confirm.
 """
 
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-
-@dataclass
-class AccountStatus:
-    ok: bool
-    account_name: str | None = None
-    detail: str = ""
-
-
-@dataclass
-class UploadHandle:
-    container_id: str
-
-
-@dataclass
-class ProcessingStatus:
-    state: str  # IN_PROGRESS | FINISHED | ERROR | EXPIRED | PUBLISHED
-    detail: str = ""
-
-
-@dataclass
-class PublishResult:
-    publish_id: str
-    permalink: str | None = None
+if TYPE_CHECKING:
+    from app.publishers.instagram import Account, ContainerStatus, PublishingLimit, RemoteMedia
 
 
 class Publisher(ABC):
-    name: str
+    login_type: str
+    user_id: str
+
+    @property
+    @abstractmethod
+    def documented_local_upload(self) -> bool: ...
 
     @abstractmethod
-    async def validate_account(self) -> AccountStatus: ...
+    async def account(self) -> Account: ...
 
     @abstractmethod
-    async def upload(self, video: Path, caption: str) -> UploadHandle: ...
+    async def publishing_limit(self) -> PublishingLimit | None: ...
 
     @abstractmethod
-    async def processing_status(self, handle: UploadHandle) -> ProcessingStatus: ...
+    async def create_reels_container(
+        self, caption: str, *, share_to_feed: bool = True
+    ) -> tuple[str, str]: ...
 
     @abstractmethod
-    async def publish(self, handle: UploadHandle) -> PublishResult: ...
+    async def upload(self, uri: str, video: Path, offset: int = 0) -> None: ...
 
     @abstractmethod
-    async def result(self, publish_id: str) -> PublishResult: ...
+    async def container_status(self, container_id: str) -> ContainerStatus: ...
+
+    @abstractmethod
+    async def publish(self, container_id: str) -> str: ...
+
+    @abstractmethod
+    async def media(self, media_id: str) -> RemoteMedia: ...
+
+    @abstractmethod
+    async def recent_media(self, limit: int = 25) -> list[RemoteMedia]: ...

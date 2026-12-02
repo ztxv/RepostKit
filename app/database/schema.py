@@ -105,6 +105,58 @@ MIGRATIONS: list[str] = [
     );
     CREATE INDEX idx_events_created ON events(created_at);
     """,
+    # 2 — V1.1: X multi-video posts, Instagram publications, Telegram chat-message tracking.
+    # Additive only: no existing column or row is changed.
+    """
+    ALTER TABLE media_items ADD COLUMN media_count INTEGER;
+
+    CREATE TABLE publications (
+        id                   INTEGER PRIMARY KEY,
+        media_id             INTEGER NOT NULL REFERENCES media_items(id),
+        target               TEXT NOT NULL DEFAULT 'instagram',
+        account_id           TEXT,
+        account_name         TEXT,
+        status               TEXT NOT NULL,
+        caption              TEXT NOT NULL DEFAULT '',
+        source_variant       TEXT,
+        container_id         TEXT,
+        container_status     TEXT,
+        publish_requested_at TEXT,
+        remote_media_id      TEXT,
+        permalink            TEXT,
+        published_at         TEXT,
+        error_code           TEXT,
+        error_subcode        TEXT,
+        error_message        TEXT,
+        error_detail         TEXT,
+        chat_id              INTEGER,
+        status_message_id    INTEGER,
+        created_at           TEXT NOT NULL,
+        updated_at           TEXT NOT NULL,
+        finished_at          TEXT
+    );
+    CREATE INDEX idx_publications_media ON publications(media_id, id);
+    CREATE INDEX idx_publications_status ON publications(status, id);
+    -- At most one unfinished (or unresolved) publication per video: the database itself
+    -- refuses a second one, so repeated taps can never start a duplicate post.
+    CREATE UNIQUE INDEX idx_publications_one_open ON publications(media_id, target)
+        WHERE status IN ('PREPARING', 'UPLOADING', 'PROCESSING', 'PUBLISHING', 'UNCERTAIN');
+
+    CREATE TABLE chat_messages (
+        id          INTEGER PRIMARY KEY,
+        chat_id     INTEGER NOT NULL,
+        message_id  INTEGER NOT NULL,
+        kind        TEXT NOT NULL DEFAULT 'bot',
+        media_id    INTEGER,
+        job_id      INTEGER,
+        sent_at     TEXT NOT NULL,
+        delete_at   TEXT,
+        deleted_at  TEXT,
+        UNIQUE (chat_id, message_id)
+    );
+    CREATE INDEX idx_chat_messages_due ON chat_messages(deleted_at, delete_at);
+    CREATE INDEX idx_chat_messages_sent ON chat_messages(deleted_at, sent_at);
+    """,
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)
