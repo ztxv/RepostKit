@@ -1,0 +1,677 @@
+"""Repositories: the only place that writes SQL. State changes are validated and atomic."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Iterable
+from datetime import datetime
+from typing import Any
+
+from app.database.db import Database, Tx
+from app.database.models import (
+    ACTIVE_JOB_STATUSES,
+    CaptionPreset,
+    Event,
+    HashtagGroup,
+    Job,
+    JobStatus,
+    MediaItem,
+    MediaStatus,
+    check_transition,
+)
+from app.utils.timeutil import now_iso, to_iso
+
+ACTIVE_LIBRARY_STATUSES = (
+    MediaStatus.PENDING_REVIEW,
+    MediaStatus.APPROVED,
+    MediaStatus.QUEUED,
+    MediaStatus.MARKED_PUBLISHED,
+)
+
+_MEDIA_COLUMNS = {
+    "platform",
+    "source_id",
+    "original_url",
+    "canonical_url",
+    "creator",
+    "original_caption",
+    "caption",
+    "duration",
+    "width",
+    "height",
+    "file_size",
+    "video_codec",
+    "audio_codec",
+    "container",
+    "sha256",
+    "original_path",
+    "preview_path",
+    "preview_size",
+    "thumbnail_path",
+    "preview_note",
+    "status",
+    "saved",
+    "job_id",
+}
+
+
+class NotFound(Exception):
+    pass
+
+
+def _placeholders(values: Iterable[Any]) -> str:
+    return ",".join("?" for _ in values)
+
+
+class MediaRepository:
+    def __init__(self, db: Database) -> None:
+        self.db = db
+
+    # ---- reads -------------------------------------------------------------------------
+
+    async def get(self, media_id: int) -> MediaItem | None:
+        row = await self.db.fetchone("SELECT * FROM media_items WHERE id = ?", (media_id,))
+        return MediaItem.from_row(row) if row else None
+
+    async def require(self, media_id: int) -> MediaItem:
+        item = await self.get(media_id)
+        if item is None:
+            raise NotFound(f"media item {media_id} not found")
+        return item
+
+    async def find_duplicate(
+        self, platform: str, source_id: str | None, canonical_url: str | None
+    ) -> MediaItem | None:
+        """Newest non-discarded item with the same platform media ID or canonical URL."""
+        row = await self.db.fetchone(
+            """
+            SELECT * FROM media_items
+            WHERE status != 'DISCARDED'
+              AND ((? IS NOT NULL AND platform = ? AND source_id = ?) OR canonical_url = ?)
+            ORDER BY id DESC LIMIT 1
+            """,
+            (source_id, platform, source_id, canonical_url or ""),
+        )
+        return MediaItem.from_row(row) if row else None
+
+    async def find_by_sha256(self, sha256: str) -> MediaItem | None:
+        row = await self.db.fetchone(
+            "SELECT * FROM media_items WHERE sha256 = ? AND status != 'DISCARDED' "
+            "ORDER BY id DESC LIMIT 1",
+            (sha256,),
+        )
+        return MediaItem.from_row(row) if row else None
+
+    @staticmethod
+    def _filters(
+        statuses: Iterable[str] | None, platform: str | None, saved: bool | None
+    ) -> tuple[str, list[Any]]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if statuses is not None:
+            statuses = list(statuses)
+            clauses.append(f"status IN ({_placeholders(statuses)})")
+            params.extend(statuses)
+        if platform:
+            clauses.append("platform = ?")
+            params.append(platform)
+        if saved is not None:
+            clauses.append("saved = ?")
+            params.append(1 if saved else 0)
+        where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+        return where, params
+
+    async def list(
+        self,
+        statuses: Iterable[str] | None = None,
+        platform: str | None = None,
+        saved: bool | None = None,
+        newest_first: bool = True,
+        limit: int = 10,
+        offset: int = 0,
+    ) -> list[MediaItem]:
+        where, params = self._filters(statuses, platform, saved)
+        order = "DESC" if newest_first else "ASC"
+        rows = await self.db.fetchall(
+            f"SELECT * FROM media_items {where} ORDER BY created_at {order}, id {order} "
+            "LIMIT ? OFFSET ?",
+            (*params, limit, offset),
+        )
+        return [MediaItem.from_row(r) for r in rows]
+
+    async def count(
+        self,
+        statuses: Iterable[str] | None = None,
+        platform: str | None = None,
+        saved: bool | None = None,
+    ) -> int:
+        where, params = self._filters(statuses, platform, saved)
+        return int(await self.db.scalar(f"SELECT COUNT(*) FROM media_items {where}", params) or 0)
+
+    async def counts_by_status(self) -> dict[str, int]:
+        rows = await self.db.fetchall("SELECT status, COUNT(*) FROM media_items GROUP BY status")
+        counts = {s.value: 0 for s in MediaStatus}
+        counts.update({r[0]: int(r[1]) for r in rows})
+        return counts
+
+    async def count_saved(self) -> int:
+        return int(
+            await self.db.scalar(
+                "SELECT COUNT(*) FROM media_items WHERE saved = 1 AND status != 'DISCARDED'"
+            )
+            or 0
+        )
+
+    async def pending_ids(self) -> list[int]:
+        rows = await self.db.fetchall(
+            "SELECT id FROM media_items WHERE status = 'PENDING_REVIEW' ORDER BY created_at, id"
+        )
+        return [int(r[0]) for r in rows]
+
+    async def last_success_by_platform(self) -> dict[str, str]:
+        rows = await self.db.fetchall(
+            "SELECT platform, MAX(created_at) FROM media_items GROUP BY platform"
+        )
+        return {r[0]: r[1] for r in rows}
+
+    # ---- creation & simple updates -----------------------------------------------------
+
+    async def create(self, **values: Any) -> MediaItem:
+        unknown = set(values) - _MEDIA_COLUMNS
+        if unknown:
+            raise ValueError(f"unknown media columns: {sorted(unknown)}")
+        values.setdefault("status", MediaStatus.PENDING_REVIEW.value)
+        if values["status"] == MediaStatus.QUEUED:
+            raise ValueError("new items cannot start in the queue")
+        now = now_iso()
+        values["created_at"] = now
+        values["updated_at"] = now
+        cols = ",".join(values)
+        cur = await self.db.execute(
+            f"INSERT INTO media_items ({cols}) VALUES ({_placeholders(values)})",
+            tuple(values.values()),
+        )
+        return await self.require(int(cur.lastrowid))  # type: ignore[arg-type]
+
+    async def _update(self, media_id: int, **values: Any) -> MediaItem:
+        values["updated_at"] = now_iso()
+        sets = ",".join(f"{k} = ?" for k in values)
+        await self.db.execute(
+            f"UPDATE media_items SET {sets} WHERE id = ?",
+            (*values.values(), media_id),
+        )
+        return await self.require(media_id)
+
+    async def set_caption(self, media_id: int, caption: str) -> MediaItem:
+        await self.require(media_id)
+        return await self._update(media_id, caption=caption)
+
+    async def set_saved(self, media_id: int, saved: bool) -> MediaItem:
+        item = await self.require(media_id)
+        if item.media_status == MediaStatus.DISCARDED and saved:
+            raise ValueError("discarded videos cannot be saved")
+        return await self._update(media_id, saved=1 if saved else 0)
+
+    async def set_card_file_id(self, media_id: int, file_id: str | None) -> None:
+        await self._update(media_id, tg_card_file_id=file_id)
+
+    async def set_original_file_id(self, media_id: int, file_id: str | None) -> None:
+        await self._update(media_id, tg_original_file_id=file_id)
+
+    async def mark_files_deleted(self, media_id: int) -> None:
+        await self._update(
+            media_id,
+            files_deleted=1,
+            original_path=None,
+            preview_path=None,
+            thumbnail_path=None,
+        )
+
+    # ---- lifecycle ---------------------------------------------------------------------
+
+    async def _load(self, tx: Tx, media_id: int) -> MediaItem:
+        row = await tx.fetchone("SELECT * FROM media_items WHERE id = ?", (media_id,))
+        if row is None:
+            raise NotFound(f"media item {media_id} not found")
+        return MediaItem.from_row(row)
+
+    @staticmethod
+    async def _leave_queue(tx: Tx, item: MediaItem) -> None:
+        if item.queue_position is None:
+            return
+        await tx.execute(
+            "UPDATE media_items SET queue_position = queue_position - 1 "
+            "WHERE status = 'QUEUED' AND queue_position > ?",
+            (item.queue_position,),
+        )
+
+    async def transition(
+        self, media_id: int, target: MediaStatus, *, reason: str | None = None
+    ) -> MediaItem:
+        """Move an item to ``target`` (validated); keeps queue positions consistent."""
+        async with self.db.transaction() as tx:
+            item = await self._load(tx, media_id)
+            current = item.media_status
+            if current == target:
+                return item
+            check_transition(current, target)
+            now = now_iso()
+            values: dict[str, Any] = {"status": target.value, "updated_at": now}
+            if current == MediaStatus.QUEUED:
+                await self._leave_queue(tx, item)
+                values.update(queue_position=None, scheduled_at=None, reminded_at=None)
+            if target == MediaStatus.QUEUED:
+                row = await tx.fetchone(
+                    "SELECT COALESCE(MAX(queue_position), 0) FROM media_items "
+                    "WHERE status = 'QUEUED'"
+                )
+                values["queue_position"] = int(row[0]) + 1 if row else 1
+            if target == MediaStatus.MARKED_PUBLISHED:
+                values["published_at"] = now
+            elif current == MediaStatus.MARKED_PUBLISHED:
+                values["published_at"] = None
+            if target == MediaStatus.DISCARDED:
+                values["discarded_reason"] = reason or "user"
+                values["saved"] = 0
+            sets = ",".join(f"{k} = ?" for k in values)
+            await tx.execute(
+                f"UPDATE media_items SET {sets} WHERE id = ?",
+                (*values.values(), media_id),
+            )
+            return await self._load(tx, media_id)
+
+    async def expire_for_retention(self, media_id: int, eligible: Iterable[str]) -> bool:
+        """Atomically discard an item only if it is still eligible (status unchanged, not saved)."""
+        eligible = list(eligible)
+        cur = await self.db.execute(
+            f"UPDATE media_items SET status = 'DISCARDED', discarded_reason = 'retention', "
+            f"updated_at = ? WHERE id = ? AND saved = 0 AND status IN ({_placeholders(eligible)})",
+            (now_iso(), media_id, *eligible),
+        )
+        return cur.rowcount == 1
+
+    # ---- queue -------------------------------------------------------------------------
+
+    async def queue(self, limit: int = 100, offset: int = 0) -> list[MediaItem]:
+        rows = await self.db.fetchall(
+            "SELECT * FROM media_items WHERE status = 'QUEUED' ORDER BY queue_position "
+            "LIMIT ? OFFSET ?",
+            (limit, offset),
+        )
+        return [MediaItem.from_row(r) for r in rows]
+
+    async def move_in_queue(self, media_id: int, delta: int) -> MediaItem:
+        """Move up (delta<0) or down (delta>0) by swapping with neighbours. Clamped to bounds."""
+        async with self.db.transaction() as tx:
+            item = await self._load(tx, media_id)
+            if item.queue_position is None:
+                raise ValueError("video is not in the queue")
+            row = await tx.fetchone("SELECT COUNT(*) FROM media_items WHERE status = 'QUEUED'")
+            total = int(row[0]) if row else 0
+            new_pos = max(1, min(total, item.queue_position + delta))
+            if new_pos == item.queue_position:
+                return item
+            if new_pos < item.queue_position:
+                await tx.execute(
+                    "UPDATE media_items SET queue_position = queue_position + 1 "
+                    "WHERE status = 'QUEUED' AND queue_position >= ? AND queue_position < ?",
+                    (new_pos, item.queue_position),
+                )
+            else:
+                await tx.execute(
+                    "UPDATE media_items SET queue_position = queue_position - 1 "
+                    "WHERE status = 'QUEUED' AND queue_position > ? AND queue_position <= ?",
+                    (item.queue_position, new_pos),
+                )
+            await tx.execute(
+                "UPDATE media_items SET queue_position = ?, updated_at = ? WHERE id = ?",
+                (new_pos, now_iso(), media_id),
+            )
+            return await self._load(tx, media_id)
+
+    async def move_to_end(self, media_id: int) -> MediaItem:
+        return await self.move_in_queue(media_id, 1_000_000)
+
+    async def set_schedule(self, media_id: int, when: datetime | None) -> MediaItem:
+        async with self.db.transaction() as tx:
+            item = await self._load(tx, media_id)
+            if item.media_status != MediaStatus.QUEUED:
+                raise ValueError("only queued videos can be scheduled")
+            await tx.execute(
+                "UPDATE media_items SET scheduled_at = ?, reminded_at = NULL, updated_at = ? "
+                "WHERE id = ?",
+                (to_iso(when) if when else None, now_iso(), media_id),
+            )
+            return await self._load(tx, media_id)
+
+    async def due_reminders(self, now: datetime) -> list[MediaItem]:
+        rows = await self.db.fetchall(
+            "SELECT * FROM media_items WHERE status = 'QUEUED' AND scheduled_at IS NOT NULL "
+            "AND reminded_at IS NULL AND scheduled_at <= ? ORDER BY scheduled_at",
+            (to_iso(now),),
+        )
+        return [MediaItem.from_row(r) for r in rows]
+
+    async def claim_reminder(self, media_id: int, now: datetime) -> bool:
+        """Atomically mark a reminder as sent. Only one caller can ever win the claim."""
+        cur = await self.db.execute(
+            "UPDATE media_items SET reminded_at = ? WHERE id = ? AND status = 'QUEUED' "
+            "AND reminded_at IS NULL AND scheduled_at IS NOT NULL AND scheduled_at <= ?",
+            (to_iso(now), media_id, to_iso(now)),
+        )
+        return cur.rowcount == 1
+
+    async def release_reminder(self, media_id: int) -> None:
+        await self.db.execute("UPDATE media_items SET reminded_at = NULL WHERE id = ?", (media_id,))
+
+    # ---- retention ---------------------------------------------------------------------
+
+    async def retention_candidates(
+        self, older_than: datetime, statuses: Iterable[str]
+    ) -> list[MediaItem]:
+        statuses = list(statuses)
+        rows = await self.db.fetchall(
+            f"SELECT * FROM media_items WHERE saved = 0 AND files_deleted = 0 "
+            f"AND status IN ({_placeholders(statuses)}) AND created_at < ? ORDER BY created_at",
+            (*statuses, to_iso(older_than)),
+        )
+        return [MediaItem.from_row(r) for r in rows]
+
+    async def referenced_paths(self) -> set[str]:
+        rows = await self.db.fetchall(
+            "SELECT original_path, preview_path, thumbnail_path FROM media_items"
+        )
+        return {p for r in rows for p in r if p}
+
+
+class JobRepository:
+    def __init__(self, db: Database) -> None:
+        self.db = db
+
+    async def create(
+        self,
+        url: str,
+        *,
+        platform: str | None,
+        canonical_url: str | None,
+        source_id: str | None,
+        chat_id: int | None,
+        force: bool = False,
+    ) -> Job:
+        now = now_iso()
+        cur = await self.db.execute(
+            "INSERT INTO jobs (url, canonical_url, platform, source_id, status, force, chat_id, "
+            "created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
+            (
+                url,
+                canonical_url,
+                platform,
+                source_id,
+                JobStatus.RECEIVED.value,
+                int(force),
+                chat_id,
+                now,
+                now,
+            ),
+        )
+        return await self.require(int(cur.lastrowid))  # type: ignore[arg-type]
+
+    async def get(self, job_id: int) -> Job | None:
+        row = await self.db.fetchone("SELECT * FROM jobs WHERE id = ?", (job_id,))
+        return Job.from_row(row) if row else None
+
+    async def require(self, job_id: int) -> Job:
+        job = await self.get(job_id)
+        if job is None:
+            raise NotFound(f"job {job_id} not found")
+        return job
+
+    async def update(self, job_id: int, **values: Any) -> Job:
+        if "status" in values:
+            values["status"] = JobStatus(values["status"]).value
+            if values["status"] not in ACTIVE_JOB_STATUSES:
+                values.setdefault("finished_at", now_iso())
+        values["updated_at"] = now_iso()
+        sets = ",".join(f"{k} = ?" for k in values)
+        await self.db.execute(
+            f"UPDATE jobs SET {sets} WHERE id = ?",
+            (*values.values(), job_id),
+        )
+        return await self.require(job_id)
+
+    async def increment_attempts(self, job_id: int) -> int:
+        await self.db.execute(
+            "UPDATE jobs SET attempts = attempts + 1, updated_at = ? WHERE id = ?",
+            (now_iso(), job_id),
+        )
+        return int(await self.db.scalar("SELECT attempts FROM jobs WHERE id = ?", (job_id,)))
+
+    async def reset_for_retry(self, job_id: int, *, force: bool | None = None) -> bool:
+        """FAILED/DUPLICATE → RECEIVED. Returns False if the job is not in a retryable state."""
+        extra = ", force = ?" if force is not None else ""
+        params: list[Any] = [JobStatus.RECEIVED.value, now_iso()]
+        if force is not None:
+            params.append(int(force))
+        params.append(job_id)
+        sql = (
+            "UPDATE jobs SET status = ?, error_code = NULL, error_message = NULL, "
+            "error_detail = NULL, duplicate_of = NULL, finished_at = NULL, updated_at = ?"
+            + extra
+            + " WHERE id = ? AND status IN ('FAILED', 'DUPLICATE')"
+        )
+        cur = await self.db.execute(
+            sql,
+            params,
+        )
+        return cur.rowcount == 1
+
+    async def list_by_status(
+        self, statuses: Iterable[str], limit: int = 10, offset: int = 0
+    ) -> list[Job]:
+        statuses = list(statuses)
+        rows = await self.db.fetchall(
+            f"SELECT * FROM jobs WHERE status IN ({_placeholders(statuses)}) "
+            "ORDER BY id DESC LIMIT ? OFFSET ?",
+            (*statuses, limit, offset),
+        )
+        return [Job.from_row(r) for r in rows]
+
+    async def count_by_status(self, statuses: Iterable[str]) -> int:
+        statuses = list(statuses)
+        return int(
+            await self.db.scalar(
+                f"SELECT COUNT(*) FROM jobs WHERE status IN ({_placeholders(statuses)})",
+                statuses,
+            )
+            or 0
+        )
+
+    async def active(self) -> list[Job]:
+        return await self.list_by_status([s.value for s in ACTIVE_JOB_STATUSES], limit=1000)
+
+    async def find_active_duplicate(
+        self, job_id: int, platform: str | None, source_id: str | None, canonical_url: str | None
+    ) -> Job | None:
+        statuses = [s.value for s in ACTIVE_JOB_STATUSES]
+        row = await self.db.fetchone(
+            f"SELECT * FROM jobs WHERE id != ? AND status IN ({_placeholders(statuses)}) "
+            "AND ((? IS NOT NULL AND platform = ? AND source_id = ?) OR canonical_url = ?) "
+            "ORDER BY id LIMIT 1",
+            (job_id, *statuses, source_id, platform, source_id, canonical_url or ""),
+        )
+        return Job.from_row(row) if row else None
+
+    async def recent_failures(self, limit: int = 5) -> list[Job]:
+        return await self.list_by_status([JobStatus.FAILED.value], limit=limit)
+
+    async def last_outcome_by_platform(self) -> dict[str, tuple[str, str]]:
+        """platform → (status, finished_at) of the most recently finished DONE/FAILED job."""
+        rows = await self.db.fetchall(
+            """
+            SELECT platform, status, finished_at FROM jobs j
+            WHERE status IN ('DONE', 'FAILED') AND platform IS NOT NULL AND finished_at IS NOT NULL
+              AND finished_at = (SELECT MAX(finished_at) FROM jobs j2
+                                 WHERE j2.platform = j.platform AND j2.status IN ('DONE','FAILED'))
+            """
+        )
+        return {r[0]: (r[1], r[2]) for r in rows}
+
+    async def failures_since(self, platform: str, since_iso: str) -> int:
+        return int(
+            await self.db.scalar(
+                "SELECT COUNT(*) FROM jobs WHERE platform = ? AND status = 'FAILED' "
+                "AND finished_at >= ?",
+                (platform, since_iso),
+            )
+            or 0
+        )
+
+
+class PresetRepository:
+    """Caption presets."""
+
+    def __init__(self, db: Database) -> None:
+        self.db = db
+
+    async def list(self) -> list[CaptionPreset]:
+        rows = await self.db.fetchall(
+            "SELECT * FROM caption_presets ORDER BY name COLLATE NOCASE, id"
+        )
+        return [CaptionPreset.from_row(r) for r in rows]
+
+    async def get(self, preset_id: int) -> CaptionPreset | None:
+        row = await self.db.fetchone("SELECT * FROM caption_presets WHERE id = ?", (preset_id,))
+        return CaptionPreset.from_row(row) if row else None
+
+    async def create(self, name: str, template: str) -> CaptionPreset:
+        now = now_iso()
+        cur = await self.db.execute(
+            "INSERT INTO caption_presets (name, template, created_at, updated_at) VALUES (?,?,?,?)",
+            (name, template, now, now),
+        )
+        return await self.get(int(cur.lastrowid))  # type: ignore[arg-type,return-value]
+
+    async def update(
+        self, preset_id: int, *, name: str | None = None, template: str | None = None
+    ) -> CaptionPreset:
+        current = await self.get(preset_id)
+        if current is None:
+            raise NotFound("preset not found")
+        await self.db.execute(
+            "UPDATE caption_presets SET name = ?, template = ?, updated_at = ? WHERE id = ?",
+            (
+                name or current.name,
+                template if template is not None else current.template,
+                now_iso(),
+                preset_id,
+            ),
+        )
+        return await self.get(preset_id)  # type: ignore[return-value]
+
+    async def delete(self, preset_id: int) -> bool:
+        cur = await self.db.execute("DELETE FROM caption_presets WHERE id = ?", (preset_id,))
+        return cur.rowcount == 1
+
+
+class HashtagRepository:
+    def __init__(self, db: Database) -> None:
+        self.db = db
+
+    async def list(self) -> list[HashtagGroup]:
+        rows = await self.db.fetchall(
+            "SELECT * FROM hashtag_groups ORDER BY name COLLATE NOCASE, id"
+        )
+        return [HashtagGroup.from_row(r) for r in rows]
+
+    async def get(self, group_id: int) -> HashtagGroup | None:
+        row = await self.db.fetchone("SELECT * FROM hashtag_groups WHERE id = ?", (group_id,))
+        return HashtagGroup.from_row(row) if row else None
+
+    async def create(self, name: str, tags: str) -> HashtagGroup:
+        now = now_iso()
+        cur = await self.db.execute(
+            "INSERT INTO hashtag_groups (name, tags, created_at, updated_at) VALUES (?,?,?,?)",
+            (name, tags, now, now),
+        )
+        return await self.get(int(cur.lastrowid))  # type: ignore[arg-type,return-value]
+
+    async def update(
+        self, group_id: int, *, name: str | None = None, tags: str | None = None
+    ) -> HashtagGroup:
+        current = await self.get(group_id)
+        if current is None:
+            raise NotFound("hashtag group not found")
+        await self.db.execute(
+            "UPDATE hashtag_groups SET name = ?, tags = ?, updated_at = ? WHERE id = ?",
+            (name or current.name, tags if tags is not None else current.tags, now_iso(), group_id),
+        )
+        return await self.get(group_id)  # type: ignore[return-value]
+
+    async def delete(self, group_id: int) -> bool:
+        cur = await self.db.execute("DELETE FROM hashtag_groups WHERE id = ?", (group_id,))
+        return cur.rowcount == 1
+
+
+class SettingsRepository:
+    """Raw key/value storage (JSON-encoded values)."""
+
+    def __init__(self, db: Database) -> None:
+        self.db = db
+
+    async def all(self) -> dict[str, Any]:
+        rows = await self.db.fetchall("SELECT key, value FROM settings")
+        result: dict[str, Any] = {}
+        for key, value in rows:
+            try:
+                result[key] = json.loads(value)
+            except (TypeError, ValueError):
+                continue
+        return result
+
+    async def set_many(self, values: dict[str, Any]) -> None:
+        async with self.db.transaction() as tx:
+            for key, value in values.items():
+                await tx.execute(
+                    "INSERT INTO settings (key, value) VALUES (?, ?) "
+                    "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    (key, json.dumps(value)),
+                )
+
+
+class EventRepository:
+    def __init__(self, db: Database) -> None:
+        self.db = db
+
+    async def log(
+        self,
+        kind: str,
+        message: str,
+        *,
+        level: str = "info",
+        media_id: int | None = None,
+        job_id: int | None = None,
+    ) -> None:
+        await self.db.execute(
+            "INSERT INTO events (created_at, level, kind, message, media_id, job_id) "
+            "VALUES (?,?,?,?,?,?)",
+            (now_iso(), level, kind, message[:1000], media_id, job_id),
+        )
+
+    async def recent(self, limit: int = 20, offset: int = 0) -> list[Event]:
+        rows = await self.db.fetchall(
+            "SELECT * FROM events ORDER BY id DESC LIMIT ? OFFSET ?", (limit, offset)
+        )
+        return [Event.from_row(r) for r in rows]
+
+    async def last_of_kind(self, kind: str) -> Event | None:
+        row = await self.db.fetchone(
+            "SELECT * FROM events WHERE kind = ? ORDER BY id DESC LIMIT 1", (kind,)
+        )
+        return Event.from_row(row) if row else None
+
+    async def prune(self, keep: int = 5000) -> None:
+        await self.db.execute(
+            "DELETE FROM events WHERE id <= "
+            "(SELECT id FROM events ORDER BY id DESC LIMIT 1 OFFSET ?)",
+            (keep,),
+        )

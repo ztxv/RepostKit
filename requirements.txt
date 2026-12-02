@@ -1,0 +1,7 @@
+# Runtime dependencies (pinned for reproducible installs).
+# Update yt-dlp regularly — see README "Updating dependencies".
+aiogram==3.34.0
+aiosqlite==0.22.1
+pydantic-settings==2.16.3
+tzdata==2026.6
+yt-dlp==2026.11.23

@@ -1,0 +1,23 @@
+services:
+  repostkit:
+    build: .
+    image: repostkit:latest
+    container_name: repostkit
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # Inside the container data always lives on the volume below.
+      DATA_DIR: /data
+    volumes:
+      - repostkit-data:/data
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  # Named volume: survives `docker compose down`, rebuilds and container recreation.
+  repostkit-data:

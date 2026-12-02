@@ -1,0 +1,130 @@
+"""Commands and top-level navigation."""
+
+from __future__ import annotations
+
+from aiogram.filters import Command, CommandStart
+from aiogram.fsm.context import FSMContext
+from aiogram.types import CallbackQuery, Message
+
+from app.bot import screens
+from app.bot.callbacks import Lib, Nav
+from app.bot.handlers.util import delete_quietly, safe_answer, show_review, show_screen
+from app.bot.routes import Routes
+from app.context import AppContext
+
+router = Routes("common")
+
+
+async def _send(message: Message, screen: tuple) -> None:
+    text, kb = screen
+    await message.answer(text, reply_markup=kb)
+
+
+@router.message(CommandStart())
+@router.message(Command("menu"))
+async def cmd_menu(message: Message, state: FSMContext, app: AppContext) -> None:
+    await state.set_state(None)
+    await _send(message, await screens.dashboard(app))
+
+
+@router.message(Command("help"))
+async def cmd_help(message: Message, state: FSMContext) -> None:
+    await state.set_state(None)
+    await _send(message, screens.help_screen())
+
+
+@router.message(Command("cancel"))
+async def cmd_cancel(message: Message, state: FSMContext, app: AppContext) -> None:
+    current = await state.get_state()
+    data = await state.get_data()
+    await state.set_state(None)
+    prompt = data.get("prompt_msg")
+    if prompt:
+        await delete_quietly(message.bot, message.chat.id, prompt)  # type: ignore[arg-type]
+    await message.answer("✖️ Cancelled." if current else "Nothing to cancel. Open /menu.")
+
+
+@router.message(Command("review"))
+async def cmd_review(message: Message, state: FSMContext, app: AppContext) -> None:
+    await state.set_state(None)
+    await show_review(None, app, 0, chat_id=message.chat.id)
+
+
+@router.message(Command("queue"))
+async def cmd_queue(message: Message, state: FSMContext, app: AppContext) -> None:
+    await state.set_state(None)
+    await _send(message, await screens.queue(app))
+
+
+@router.message(Command("library"))
+async def cmd_library(message: Message, state: FSMContext, app: AppContext) -> None:
+    await state.set_state(None)
+    await state.update_data(lib=Lib().model_dump())
+    await _send(message, await screens.library(app, Lib()))
+
+
+@router.message(Command("history"))
+async def cmd_history(message: Message, state: FSMContext, app: AppContext) -> None:
+    await state.set_state(None)
+    await _send(message, await screens.history(app))
+
+
+@router.message(Command("captions"))
+async def cmd_captions(message: Message, state: FSMContext, app: AppContext) -> None:
+    await state.set_state(None)
+    await _send(message, await screens.captions(app))
+
+
+@router.message(Command("settings"))
+async def cmd_settings(message: Message, state: FSMContext, app: AppContext) -> None:
+    await state.set_state(None)
+    await _send(message, screens.settings_screen(app))
+
+
+@router.message(Command("health", "diagnostics"))
+async def cmd_health(message: Message, state: FSMContext, app: AppContext) -> None:
+    await state.set_state(None)
+    await _send(message, await screens.diagnostics(app))
+
+
+@router.callback_query(Nav.filter())
+async def on_nav(cb: CallbackQuery, callback_data: Nav, state: FSMContext, app: AppContext) -> None:
+    to = callback_data.to
+    if to == "noop":
+        await safe_answer(cb)
+        return
+    await state.set_state(None)
+    toast = None
+    if to == "home":
+        await show_screen(cb, app, *(await screens.dashboard(app)))
+    elif to == "review":
+        toast = await show_review(cb, app, 0)
+    elif to == "queue":
+        await show_screen(cb, app, *(await screens.queue(app)))
+    elif to in ("library", "libback"):
+        data = await state.get_data()
+        f = Lib(**data["lib"]) if to == "libback" and data.get("lib") else Lib()
+        await state.update_data(lib=f.model_dump())
+        await show_screen(cb, app, *(await screens.library(app, f)))
+    elif to == "history":
+        await show_screen(cb, app, *(await screens.history(app)))
+    elif to == "activity":
+        await show_screen(cb, app, *(await screens.activity(app)))
+    elif to == "failed":
+        await show_screen(cb, app, *(await screens.failed_jobs(app)))
+    elif to == "captions":
+        await show_screen(cb, app, *(await screens.captions(app)))
+    elif to == "settings":
+        await show_screen(cb, app, *screens.settings_screen(app))
+    elif to == "storage":
+        await show_screen(cb, app, *(await screens.storage_screen(app)))
+    elif to == "diag":
+        await safe_answer(cb, "Running checks…")
+        await show_screen(cb, app, *(await screens.diagnostics(app)))
+        return
+    elif to == "help":
+        await show_screen(cb, app, *screens.help_screen())
+    else:
+        await safe_answer(cb, "Unknown screen.")
+        return
+    await safe_answer(cb, toast)

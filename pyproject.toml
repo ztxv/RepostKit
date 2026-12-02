@@ -1,0 +1,55 @@
+[project]
+name = "repostkit"
+version = "1.0.0"
+description = "RepostKit — Discover. Collect. Approve. Publish. A self-hosted Telegram bot for collecting and organising short-form videos."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.12"
+dependencies = [
+    "aiogram==3.34.0",
+    "aiosqlite==0.22.1",
+    "pydantic-settings==2.16.3",
+    "tzdata==2026.6",
+    "yt-dlp==2026.11.23",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest==9.2.0",
+    "pytest-asyncio==1.5.0",
+    "ruff==0.17.6",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+markers = [
+    "ffmpeg: needs real FFmpeg/FFprobe binaries (skipped when unavailable)",
+    "live: talks to real TikTok/Instagram; opt-in via REPOSTKIT_LIVE_* environment variables",
+]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "ASYNC", "S", "RUF"]
+ignore = [
+    "S101",   # assert is fine in tests
+    "S603",   # subprocess calls use fixed argument lists, never a shell
+    "S311",   # random is used for caption preset rotation, not cryptography
+    "RUF001", # emoji / typographic characters are intentional in UI strings
+    "RUF002",
+    "RUF003",
+    "ASYNC240", # pathlib usage in async code is limited to small, local operations
+    "ASYNC109", # explicit per-call timeouts on subprocess helpers are intentional
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S105", "S106", "S108", "ASYNC"]
+# Queries use "?" placeholders for all values; only fixed column names are interpolated.
+"app/database/repositories.py" = ["S608"]
+# Regex of sensitive *key names* used for redaction, not credentials.
+"app/utils/redact.py" = ["S105"]

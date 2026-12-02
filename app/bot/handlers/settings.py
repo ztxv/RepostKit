@@ -1,0 +1,151 @@
+"""Settings, time zone and storage management."""
+
+from __future__ import annotations
+
+from aiogram import F
+from aiogram.fsm.context import FSMContext
+from aiogram.types import CallbackQuery, Message
+
+from app.bot import screens
+from app.bot.callbacks import Set, Stor, Tz
+from app.bot.handlers.util import delete_quietly, msg_of, safe_answer, show_screen
+from app.bot.routes import Routes
+from app.bot.states import Input
+from app.context import AppContext
+from app.services.settings import (
+    CONCURRENCY_CHOICES,
+    PREVIEW_CHOICES,
+    QUALITY_CHOICES,
+    RETENTION_CHOICES,
+    next_choice,
+)
+from app.utils.text import esc, fmt_size
+
+router = Routes("settings")
+
+_TOGGLES = {
+    "dup": "duplicate_detection",
+    "rem": "reminders_enabled",
+    "err": "error_notifications",
+    "ac": "auto_cleanup",
+}
+
+
+@router.callback_query(Set.filter())
+async def on_setting(cb: CallbackQuery, callback_data: Set, app: AppContext) -> None:
+    k = callback_data.k
+    s = app.settings.current
+    if k == "dq":
+        await app.settings.update(download_quality=next_choice(QUALITY_CHOICES, s.download_quality))
+    elif k == "pq":
+        await app.settings.update(preview_quality=next_choice(PREVIEW_CHOICES, s.preview_quality))
+    elif k in _TOGGLES:
+        key = _TOGGLES[k]
+        await app.settings.update(**{key: not getattr(s, key)})
+    elif k == "ret":
+        await app.settings.update(retention_days=next_choice(RETENTION_CHOICES, s.retention_days))
+    elif k == "mcd":
+        value = next_choice(CONCURRENCY_CHOICES, s.max_concurrent_downloads)
+        await app.settings.update(max_concurrent_downloads=value)
+        await app.downloads.limiter.poke()
+    elif k == "cm":
+        await show_screen(cb, app, *(await screens.captions(app)))
+        await safe_answer(cb)
+        return
+    elif k == "tz":
+        await show_screen(cb, app, *screens.timezone_menu(app))
+        await safe_answer(cb)
+        return
+    elif k == "sto":
+        await show_screen(cb, app, *(await screens.storage_screen(app)))
+        await safe_answer(cb)
+        return
+    else:
+        await safe_answer(cb, "Unknown setting.")
+        return
+    await show_screen(cb, app, *screens.settings_screen(app))
+    await safe_answer(cb, "Saved")
+
+
+@router.callback_query(Tz.filter())
+async def on_tz(cb: CallbackQuery, callback_data: Tz, state: FSMContext, app: AppContext) -> None:
+    if callback_data.i == -1:
+        msg = msg_of(cb)
+        sent = await cb.bot.send_message(  # type: ignore[union-attr]
+            msg.chat.id if msg else cb.from_user.id,
+            "🌍 Send an IANA time zone name, e.g. <code>Europe/Paris</code> or "
+            "<code>America/Toronto</code> (or /cancel).",
+        )
+        await state.set_state(Input.timezone)
+        await state.update_data(prompt_msg=sent.message_id)
+        await safe_answer(cb)
+        return
+    if not 0 <= callback_data.i < len(screens.COMMON_TIMEZONES):
+        await safe_answer(cb, "Unknown time zone.")
+        return
+    await app.settings.update(timezone=screens.COMMON_TIMEZONES[callback_data.i])
+    await show_screen(cb, app, *screens.settings_screen(app))
+    await safe_answer(cb, "Time zone saved")
+
+
+@router.message(Input.timezone, F.text)
+async def on_tz_input(message: Message, state: FSMContext, app: AppContext) -> None:
+    name = (message.text or "").strip()
+    try:
+        await app.settings.update(timezone=name)
+    except ValueError:
+        await message.answer(
+            f"⚠️ <code>{esc(name[:60])}</code> isn't a known time zone. "
+            "Use a name like <code>Europe/London</code>, or /cancel."
+        )
+        return
+    data = await state.get_data()
+    await state.set_state(None)
+    await delete_quietly(message.bot, message.chat.id, data.get("prompt_msg"))  # type: ignore[arg-type]
+    text, kb = screens.settings_screen(app)
+    await message.answer(
+        f"✅ Time zone set to <code>{esc(name)}</code>.\n\n{text}", reply_markup=kb
+    )
+
+
+@router.callback_query(Stor.filter())
+async def on_storage(cb: CallbackQuery, callback_data: Stor, app: AppContext) -> None:
+    a = callback_data.a
+    if a == "tmp":
+        active = {job.id for job in await app.repos.jobs.active()}
+        count, freed = app.storage.cleanup_temp(active, min_age_seconds=60)
+        await show_screen(cb, app, *(await screens.storage_screen(app)))
+        await safe_answer(cb, f"Removed {count} temporary item(s), freed {fmt_size(freed)}")
+    elif a == "ret":
+        items, size = await app.cleanup.retention_preview()
+        if not items:
+            await safe_answer(cb, "Nothing is eligible for cleanup.", alert=True)
+            return
+        await show_screen(
+            cb,
+            app,
+            *screens.confirm(
+                f"🧹 <b>Run retention cleanup?</b>\n\n{len(items)} rejected/published video(s) "
+                f"older than {app.settings.current.retention_days} days will be discarded and "
+                f"their files deleted ({fmt_size(size)}).\nSaved ⭐, pending, approved and queued "
+                "videos are never touched.",
+                Stor(a="rety").pack(),
+                Stor(a="view").pack(),
+                yes_label="🧹 Yes, clean up",
+            ),
+        )
+        await safe_answer(cb)
+    elif a == "rety":
+        count, freed = await app.cleanup.run_retention()
+        await show_screen(cb, app, *(await screens.storage_screen(app)))
+        await safe_answer(cb, f"Removed {count} video(s), freed {fmt_size(freed)}")
+    elif a == "view":
+        await show_screen(cb, app, *(await screens.storage_screen(app)))
+        await safe_answer(cb)
+    else:
+        await safe_answer(cb, "Unknown action.")
+
+
+@router.message(Input.timezone)
+async def on_tz_not_text(message: Message) -> None:
+    await message.answer("Please send a time zone name, or /cancel.")
