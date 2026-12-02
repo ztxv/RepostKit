@@ -110,10 +110,26 @@ class MediaRepository:
 
     @staticmethod
     def _filters(
-        statuses: Iterable[str] | None, platform: str | None, saved: bool | None
+        statuses: Iterable[str] | None,
+        platform: str | None,
+        saved: bool | None,
+        search: str | None = None,
     ) -> tuple[str, list[Any]]:
         clauses: list[str] = []
         params: list[Any] = []
+        if search:
+            # Plain substring match (LIKE with escaped wildcards) on creator and captions.
+            term = "%" + search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+            clause = (
+                "(creator LIKE ? ESCAPE '\\' OR caption LIKE ? ESCAPE '\\' "
+                "OR original_caption LIKE ? ESCAPE '\\'"
+            )
+            params.extend([term, term, term])
+            digits = search.lstrip("#")
+            if digits.isdigit() and len(digits) <= 12:
+                clause += " OR id = ?"
+                params.append(int(digits))
+            clauses.append(clause + ")")
         if statuses is not None:
             statuses = list(statuses)
             clauses.append(f"status IN ({_placeholders(statuses)})")
@@ -135,8 +151,9 @@ class MediaRepository:
         newest_first: bool = True,
         limit: int = 10,
         offset: int = 0,
+        search: str | None = None,
     ) -> list[MediaItem]:
-        where, params = self._filters(statuses, platform, saved)
+        where, params = self._filters(statuses, platform, saved, search)
         order = "DESC" if newest_first else "ASC"
         rows = await self.db.fetchall(
             f"SELECT * FROM media_items {where} ORDER BY created_at {order}, id {order} "
@@ -150,8 +167,9 @@ class MediaRepository:
         statuses: Iterable[str] | None = None,
         platform: str | None = None,
         saved: bool | None = None,
+        search: str | None = None,
     ) -> int:
-        where, params = self._filters(statuses, platform, saved)
+        where, params = self._filters(statuses, platform, saved, search)
         return int(await self.db.scalar(f"SELECT COUNT(*) FROM media_items {where}", params) or 0)
 
     async def counts_by_status(self) -> dict[str, int]:

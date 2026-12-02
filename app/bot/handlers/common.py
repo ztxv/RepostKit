@@ -9,6 +9,7 @@ from aiogram.types import CallbackQuery, Message
 from app.bot import screens
 from app.bot.callbacks import Lib, Nav
 from app.bot.handlers.util import delete_quietly, safe_answer, show_review, show_screen
+from app.bot.miniapp import mini_app_url, miniapp_mode
 from app.bot.routes import Routes
 from app.context import AppContext
 
@@ -24,10 +25,38 @@ async def _send(message: Message, screen: tuple) -> None:
 @router.message(Command("menu"))
 async def cmd_menu(message: Message, state: FSMContext, app: AppContext) -> None:
     await state.set_state(None)
+    # Mini App mode shows a compact launcher instead of the full dashboard.
+    screen = await (screens.launcher(app) if miniapp_mode(app) else screens.dashboard(app))
+    sent = await message.answer(screen[0], reply_markup=screen[1])
+    await app.presenter.tag(sent, "dashboard")
+    await app.chat.previous_dashboards(message.chat.id, keep=sent.message_id)
+
+
+@router.message(Command("classic", "dashboard"))
+async def cmd_classic(message: Message, state: FSMContext, app: AppContext) -> None:
+    """The classic dashboard — always available, whichever interface mode is selected."""
+    await state.set_state(None)
     text, kb = await screens.dashboard(app)
     sent = await message.answer(text, reply_markup=kb)
     await app.presenter.tag(sent, "dashboard")
     await app.chat.previous_dashboards(message.chat.id, keep=sent.message_id)
+
+
+@router.message(Command("app"))
+async def cmd_app(message: Message, state: FSMContext, app: AppContext) -> None:
+    await state.set_state(None)
+    if mini_app_url(app) is None:
+        await app.presenter.send_temp(
+            message.chat.id,
+            "📱 The Mini App isn't set up on this RepostKit yet.\n\n"
+            "It's optional: set <code>MINI_APP_ENABLED=true</code> and "
+            "<code>MINI_APP_PUBLIC_URL</code> in .env (see docs/MINI_APP.md) and restart. "
+            "The classic interface keeps working: /menu",
+        )
+        return
+    text, kb = await screens.launcher(app)
+    sent = await message.answer(text, reply_markup=kb)
+    await app.presenter.tag(sent, "dashboard")
 
 
 @router.message(Command("help"))

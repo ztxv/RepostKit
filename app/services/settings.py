@@ -19,6 +19,30 @@ PREVIEW_LABELS = {"720": "720p", "480": "480p"}
 CAPTION_MODE_LABELS = {"default": "Default preset", "random": "Random preset", "none": "No preset"}
 
 
+# ---- V2 interface preferences ------------------------------------------------------------
+# "classic" keeps the V1 Telegram dashboard as the primary interface (default, so existing
+# installations behave exactly as before); "miniapp" makes the Mini App primary.
+INTERFACE_MODES = ("classic", "miniapp")
+INTERFACE_LABELS = {"classic": "Classic Telegram", "miniapp": "Mini App"}
+THEME_CHOICES = ("system", "dark", "light")
+LIBRARY_VIEWS = ("grid", "list")
+
+
+COMMON_TIMEZONES = [
+    "UTC",
+    "Europe/London",
+    "Europe/Berlin",
+    "America/New_York",
+    "America/Chicago",
+    "America/Los_Angeles",
+    "Asia/Dubai",
+    "Asia/Karachi",
+    "Asia/Kolkata",
+    "Asia/Singapore",
+    "Australia/Sydney",
+]
+
+
 def retention_label(days: int) -> str:
     return "Indefinitely" if days == 0 else f"{days} days"
 
@@ -86,6 +110,11 @@ class AppSettings:
     card_cleanup_hours: int = 0
     delete_link_messages: bool = False
     replace_dashboard: bool = False
+    # V2 interface preferences (shared by the bot and the Mini App)
+    interface_mode: str = "classic"
+    theme: str = "system"
+    reduced_motion: bool = False
+    library_view: str = "grid"
 
     def notify_mode(self, key: str) -> str:
         return getattr(self, key)
@@ -124,6 +153,7 @@ def validate_setting(key: str, value: Any) -> Any:
         "seeded",
         "delete_link_messages",
         "replace_dashboard",
+        "reduced_motion",
     ):
         if not isinstance(value, bool):
             raise ValueError(f"{key} must be on/off")
@@ -136,6 +166,15 @@ def validate_setting(key: str, value: Any) -> Any:
     elif key == "card_cleanup_hours":
         if value not in CARD_CLEANUP_CHOICES:
             raise ValueError("invalid video-card cleanup delay")
+    elif key == "interface_mode":
+        if value not in INTERFACE_MODES:
+            raise ValueError("invalid interface mode")
+    elif key == "theme":
+        if value not in THEME_CHOICES:
+            raise ValueError("invalid theme")
+    elif key == "library_view":
+        if value not in LIBRARY_VIEWS:
+            raise ValueError("invalid library view")
     elif key == "retention_days":
         if value not in RETENTION_CHOICES:
             raise ValueError("invalid retention period")

@@ -114,5 +114,12 @@ class Database:
         row = await self.fetchone(sql, params)
         return row[0] if row else None
 
+    async def change_counter(self) -> int:
+        """Rows changed through this (the only) connection since it opened.
+
+        A cheap global revision number: the Mini App polls it to know when to refresh.
+        """
+        return int(await self.scalar("SELECT total_changes()") or 0)
+
     async def quick_check(self) -> str:
         return str(await self.scalar("PRAGMA quick_check"))

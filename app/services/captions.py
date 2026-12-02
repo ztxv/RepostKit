@@ -192,6 +192,15 @@ class CaptionService:
     async def update_preset(self, preset_id: int, template: str) -> CaptionPreset:
         return await self.presets.update(preset_id, template=check_template(template))
 
+    async def edit_preset(
+        self, preset_id: int, *, name: str | None = None, template: str | None = None
+    ) -> CaptionPreset:
+        return await self.presets.update(
+            preset_id,
+            name=check_name(name) if name is not None else None,
+            template=check_template(template) if template is not None else None,
+        )
+
     async def delete_preset(self, preset_id: int) -> None:
         await self.presets.delete(preset_id)
         if self.settings.current.default_preset_id == preset_id:
@@ -207,6 +216,15 @@ class CaptionService:
 
     async def update_group(self, group_id: int, tags: str) -> HashtagGroup:
         return await self.hashtags.update(group_id, tags=normalize_hashtags(tags))
+
+    async def edit_group(
+        self, group_id: int, *, name: str | None = None, tags: str | None = None
+    ) -> HashtagGroup:
+        return await self.hashtags.update(
+            group_id,
+            name=check_name(name) if name is not None else None,
+            tags=normalize_hashtags(tags) if tags is not None else None,
+        )
 
     async def delete_group(self, group_id: int) -> None:
         await self.hashtags.delete(group_id)

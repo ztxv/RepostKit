@@ -33,3 +33,9 @@ htmlcov/
 .idea/
 .DS_Store
 Thumbs.db
+
+# V2 Mini App
+data-dev/
+frontend/node_modules/
+frontend/test-results/
+frontend/playwright-report/

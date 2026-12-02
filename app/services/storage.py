@@ -6,7 +6,8 @@ Layout::
       repostkit.db
       media/originals/   untouched downloaded files
       media/previews/    Telegram-sized derivatives
-      media/thumbnails/  JPEG covers
+      media/thumbnails/  JPEG covers (≤320 px, Telegram's limit)
+      media/posters/     larger JPEG covers for the Mini App (generated on demand, V2)
       temp/              per-job working directories
       logs/
 """
@@ -78,13 +79,21 @@ class Storage:
         self.originals = self.media / "originals"
         self.previews = self.media / "previews"
         self.thumbnails = self.media / "thumbnails"
+        self.posters = self.media / "posters"
         self.temp = self.root / "temp"
         self.logs = self.root / "logs"
         self.db_path = self.root / "repostkit.db"
         self.heartbeat = self.root / "heartbeat"
 
     def ensure_dirs(self) -> None:
-        for d in (self.originals, self.previews, self.thumbnails, self.temp, self.logs):
+        for d in (
+            self.originals,
+            self.previews,
+            self.thumbnails,
+            self.posters,
+            self.temp,
+            self.logs,
+        ):
             d.mkdir(parents=True, exist_ok=True)
 
     # ---- path safety -------------------------------------------------------------------
@@ -153,8 +162,25 @@ class Storage:
 
     # ---- media files -------------------------------------------------------------------
 
+    def poster_path(self, item: MediaItem) -> Path | None:
+        """Where the Mini App poster for ``item`` lives (derived from the original's name)."""
+        if not item.original_path:
+            return None
+        stem = Path(item.original_path).stem
+        if not stem or not all(ch.isalnum() or ch in "-_" for ch in stem):
+            return None
+        return self.posters / f"{stem}.jpg"
+
     def delete_item_files(self, item: MediaItem) -> int:
         freed = 0
+        poster = self.poster_path(item)
+        if poster is not None:
+            try:
+                if poster.is_file():
+                    freed += poster.stat().st_size
+                    poster.unlink()
+            except OSError as exc:
+                log.warning("Could not delete poster for media %s: %s", item.id, exc)
         for rel in (item.original_path, item.preview_path, item.thumbnail_path):
             if not rel:
                 continue
@@ -184,7 +210,7 @@ class Storage:
         return Usage(
             originals=_dir_size(self.originals),
             previews=_dir_size(self.previews),
-            thumbnails=_dir_size(self.thumbnails),
+            thumbnails=_dir_size(self.thumbnails) + _dir_size(self.posters),
             temp=_dir_size(self.temp),
             logs=_dir_size(self.logs),
             database=db_size,

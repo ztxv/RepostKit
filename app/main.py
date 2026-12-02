@@ -3,6 +3,7 @@
 python -m app            run the bot (long polling)
 python -m app check      validate configuration and dependencies, then exit
 python -m app healthcheck  exit 0 if a running instance wrote a recent heartbeat (Docker)
+python -m app devserver  local Mini App development server (isolated test data, no Telegram)
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ from aiogram.types import BotCommand
 from app import APP_NAME, TAGLINE, __version__
 from app.bot.handlers import build_router
 from app.bot.middleware import OwnerOnlyMiddleware
+from app.bot.miniapp import apply_menu_button
 from app.bot.presenter import Presenter
 from app.bot.tracking import MessageTracker, make_deleter
 from app.config import Config, ConfigError, load_config
@@ -37,12 +39,14 @@ from app.services.chat_cleanup import ChatCleanupService
 from app.services.diagnostics import DiagnosticsService
 from app.services.downloads import DownloadService, PipelineConfig
 from app.services.media import MediaTools
+from app.services.progress import ObserverFanout, ProgressTracker
 from app.services.publishing import PublishingService
 from app.services.queue import QueueService, ReminderService
 from app.services.settings import AppSettings, SettingsService
 from app.services.storage import CleanupService, Storage
 from app.utils.logsetup import setup_logging
 from app.utils.redact import redact
+from app.web.server import STATIC_DIR, WebContext, WebServer
 
 log = logging.getLogger("repostkit")
 
@@ -61,6 +65,8 @@ COMMANDS = [
     BotCommand(command="health", description="Diagnostics"),
     BotCommand(command="instagram", description="Instagram publishing status"),
     BotCommand(command="cleanup", description="Tidy up this chat"),
+    BotCommand(command="app", description="Open the Mini App"),
+    BotCommand(command="classic", description="Classic dashboard"),
     BotCommand(command="help", description="How RepostKit works"),
     BotCommand(command="cancel", description="Cancel the current input"),
 ]
@@ -93,6 +99,10 @@ def config_summary(config: Config, media: MediaTools) -> dict[str, str]:
         if config.instagram_token_expires_at
         else "not set",
         "INSTAGRAM_SHARE_TO_FEED": str(config.instagram_share_to_feed),
+        "MINI_APP_ENABLED": str(config.mini_app_enabled),
+        "MINI_APP_PUBLIC_URL": "set" if config.mini_app_public_url else "not set",
+        "MINI_APP_HOST": config.mini_app_host,
+        "MINI_APP_PORT": str(config.mini_app_port),
     }
 
 
@@ -254,7 +264,8 @@ async def run(config: Config) -> None:
     bot = make_bot(config)
     presenter = Presenter(bot, app)
     app.presenter = presenter
-    app.downloads.observer = presenter
+    progress = ProgressTracker()
+    app.downloads.observer = ObserverFanout(presenter, progress)
     app.publishing.observer = presenter
     app.chat.deleter = make_deleter(bot)
     bot.session.middleware(MessageTracker(app.chat))
@@ -269,9 +280,16 @@ async def run(config: Config) -> None:
     app.diagnostics.telegram_check = telegram_check
 
     tasks: list[asyncio.Task] = []
+    web_server: WebServer | None = None
+    web_state: dict[str, str] = {}
+    app.diagnostics.mini_app_check = make_mini_app_check(config, web_state)
     try:
         username = await connect_telegram(bot)
         log.info("Connected to Telegram as @%s", username)
+        if config.mini_app_enabled:
+            web_server = await start_web_server(config, app, bot, progress, username, web_state)
+        with contextlib.suppress(Exception):
+            await apply_menu_button(bot, app)
         if not app.media_tools.ffmpeg or not app.media_tools.ffprobe:
             log.warning(
                 "FFmpeg/FFprobe not found — previews and full media validation are disabled. "
@@ -310,11 +328,101 @@ async def run(config: Config) -> None:
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        if web_server is not None:
+            with contextlib.suppress(Exception):
+                await web_server.stop()
         await app.downloads.shutdown()
         await app.publishing.shutdown()
         await app.repos.db.close()
         await bot.session.close()
         log.info("RepostKit stopped.")
+
+
+async def start_web_server(
+    config: Config,
+    app: AppContext,
+    bot: Bot,
+    progress: ProgressTracker,
+    username: str,
+    state: dict[str, str],
+) -> WebServer | None:
+    """Start the Mini App HTTP service in this process. Never fatal for the classic bot."""
+
+    async def on_interface_change(_mode: str) -> None:
+        await apply_menu_button(bot, app)
+
+    ctx = WebContext(
+        app=app,
+        bot_token=config.telegram_bot_token.get_secret_value(),
+        owner_ids=config.owner_ids,
+        progress=progress,
+        origin=config.mini_app_origin,
+        bot_username=username,
+        on_interface_change=on_interface_change,
+    )
+    server = WebServer(ctx, config.mini_app_host, config.mini_app_port)
+    try:
+        await server.start()
+    except OSError as exc:
+        state["error"] = str(exc)
+        log.error(
+            "Mini App web server could not start on %s:%s (%s). The classic bot keeps running.",
+            config.mini_app_host,
+            config.mini_app_port,
+            exc,
+        )
+        return None
+    state["running"] = "1"
+    log.info(
+        "Mini App web server listening on http://%s:%s%s",
+        config.mini_app_host,
+        config.mini_app_port,
+        f" (public URL {config.mini_app_public_url})"
+        if config.mini_app_public_url
+        else " — set MINI_APP_PUBLIC_URL to open it from Telegram",
+    )
+    if config.mini_app_host not in ("127.0.0.1", "localhost", "::1"):
+        log.warning(
+            "MINI_APP_HOST=%s accepts connections from other machines. Every request still "
+            "needs Telegram authentication, but prefer 127.0.0.1 behind a tunnel.",
+            config.mini_app_host,
+        )
+    if not (STATIC_DIR / "index.html").is_file():
+        log.warning(
+            "Mini App frontend is not built (app/web/static missing) — see docs/MINI_APP.md"
+        )
+    return server
+
+
+def make_mini_app_check(config: Config, state: dict[str, str]):  # type: ignore[no-untyped-def]
+    """Diagnostics row for the Mini App: disabled, local-only, reachable or failing."""
+
+    async def check() -> tuple[str, str]:
+        if not config.mini_app_enabled:
+            return "info", "disabled (optional) — classic Telegram interface only"
+        if state.get("error"):
+            return "fail", f"web server failed to start: {state['error'][:120]}"
+        if not state.get("running"):
+            return "warn", "web server not running"
+        local = f"serving on {config.mini_app_host}:{config.mini_app_port}"
+        if not config.mini_app_public_url:
+            return "warn", f"{local}, but MINI_APP_PUBLIC_URL is not set (Telegram can't open it)"
+        import aiohttp
+
+        url = config.mini_app_public_url + "api/health"
+        try:
+            timeout = aiohttp.ClientTimeout(total=8)
+            async with (
+                aiohttp.ClientSession(timeout=timeout) as session,
+                session.get(url) as resp,
+            ):
+                if resp.status == 200:
+                    return "ok", f"{local} · public HTTPS URL reachable"
+                return "warn", f"{local} · public URL answered HTTP {resp.status}"
+        except Exception as exc:
+            return "warn", f"{local} · public URL not reachable ({type(exc).__name__})"
+
+    return check
 
 
 async def check(config: Config) -> int:
@@ -354,6 +462,19 @@ async def check(config: Config) -> int:
         print("  ! Instagram publishing: set BOTH INSTAGRAM_ACCESS_TOKEN and INSTAGRAM_USER_ID")
     else:
         print("  · Instagram publishing: not configured (optional)")
+    if not config.mini_app_enabled:
+        print("  · Mini App: disabled (optional — classic Telegram interface only)")
+    else:
+        where = f"{config.mini_app_host}:{config.mini_app_port}"
+        built = (STATIC_DIR / "index.html").is_file()
+        print(
+            f"  {'✔' if built else '!'} Mini App: enabled on {where}"
+            + ("" if built else " — frontend not built (see docs/MINI_APP.md)")
+        )
+        if config.mini_app_public_url:
+            print(f"  ✔ Mini App public URL: {config.mini_app_public_url}")
+        else:
+            print("  ! Mini App: set MINI_APP_PUBLIC_URL (an https:// URL) so Telegram can open it")
     bot = make_bot(config)
     try:
         username = await connect_telegram(bot)
@@ -385,6 +506,10 @@ def main(argv: list[str] | None = None) -> int:
     if command in ("-h", "--help", "help"):
         print(__doc__)
         return 0
+    if command == "devserver":
+        from app.web.devserver import main as devserver_main
+
+        return devserver_main(args[1:])
     if command not in ("run", "check", "healthcheck"):
         print(f"Unknown command {command!r}.\n{__doc__}")
         return 2
