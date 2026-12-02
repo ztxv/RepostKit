@@ -48,3 +48,11 @@ All notable changes to RepostKit. Versions follow [semantic versioning](https://
 
 First release: TikTok and Instagram collection, review workflow, library, posting queue
 and reminders, captions, duplicate detection, diagnostics, storage management, Docker.
+
+## Commit history
+
+| Commit | Tag | Summary |
+|---|---|---|
+| `cdc89e6` | `v1.0.0` | RepostKit v1: self-hosted Telegram bot for collecting and queueing short videos — TikTok/Instagram adapters (yt-dlp), safe URL parsing, persistent download pipeline with retries and recovery, FFmpeg previews/thumbnails, review workflow, library, posting queue with at-most-once reminders, caption presets and hashtag groups, duplicate detection, diagnostics with redacted export, storage/retention, owner-only access, Docker. |
+| `706d2e5` | — | RepostKit V1.1 feature work: X/Twitter adapter (incl. `t.co`, multi-video posts), optional manual Instagram Reels publishing via Meta's official API with duplicate-safe state machine and reconciliation, notification preferences, opt-in Telegram chat cleanup, diagnostics extensions, Meta token redaction, interrupted-discard repair, schema migration 2, 131 new tests, documentation. |
+| *(this commit)* | `v1.1.0` | Release V1.1.0: changelog commit history. |
