@@ -153,6 +153,20 @@ def test_public_url_must_be_plain_https(tmp_path, url):
         make_config(tmp_path, mini_app_public_url=url)
 
 
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://127.0.0.1:8080",
+        "https://localhost:8080",
+        "https://192.168.1.20/",
+        "http://[::1]:8080",
+    ],
+)
+def test_local_address_gets_a_tunnel_hint(tmp_path, url):
+    with pytest.raises(ValidationError, match="PUBLIC https:// address of your tunnel"):
+        make_config(tmp_path, mini_app_public_url=url)
+
+
 def test_public_url_is_normalised(tmp_path):
     config = make_config(tmp_path, mini_app_public_url="https://Example.COM:443/app")
     assert config.mini_app_url == "https://example.com/app/"
