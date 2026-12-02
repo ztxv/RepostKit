@@ -37,7 +37,8 @@ from app.web.server import WebContext, WebServer, create_web_app
 
 log = logging.getLogger("repostkit.dev")
 
-DEV_TOKEN = "1000000001:DEVELOPMENT-ONLY-fake-token-for-local-testing"
+# Deliberately fake and public: only ever used by the isolated development server.
+DEV_TOKEN = "1000000001:DEVELOPMENT-ONLY-fake-token-for-local-testing"  # noqa: S105
 DEV_OWNER_ID = 777000001
 DEV_OWNER_NAME = "Dev Owner"
 TELEGRAM_SCRIPT_TAG = '<script src="https://telegram.org/js/telegram-web-app.js'
@@ -94,15 +95,78 @@ class DevWebServer(WebServer):
 
 DEMO = [
     # platform, creator, caption, status, size, pattern
-    ("tiktok", "studio.nova", "When the beat drops at exactly the right moment 🎧", "PENDING_REVIEW", "720x1280", "testsrc2"),
-    ("instagram", "dailyloops", "Morning routine but make it cinematic", "PENDING_REVIEW", "720x1280", "smptehdbars"),
-    ("x", "pixelfox", "This took 40 hours to animate. Worth it.", "PENDING_REVIEW", "1280x720", "mandelbrot"),
-    ("tiktok", "chef.marco", "3-ingredient pasta you can make in 10 minutes", "APPROVED", "720x1280", "testsrc"),
-    ("instagram", "wander.lens", "Sunsets in Lisbon hit different", "QUEUED", "720x1280", "rgbtestsrc"),
-    ("tiktok", "gymrat.lee", "Form check: the right way to deadlift", "QUEUED", "720x1280", "pal100bars"),
-    ("x", "techbytes", "The new keyboard switch everyone is talking about", "QUEUED", "720x900", "yuvtestsrc"),
-    ("instagram", "urban.sketch", "Speed drawing a city skyline", "MARKED_PUBLISHED", "720x1280", "testsrc2"),
-    ("tiktok", "petpals", "He really thought nobody saw that", "MARKED_PUBLISHED", "720x1280", "cellauto"),
+    (
+        "tiktok",
+        "studio.nova",
+        "When the beat drops at exactly the right moment 🎧",
+        "PENDING_REVIEW",
+        "720x1280",
+        "testsrc2",
+    ),
+    (
+        "instagram",
+        "dailyloops",
+        "Morning routine but make it cinematic",
+        "PENDING_REVIEW",
+        "720x1280",
+        "smptehdbars",
+    ),
+    (
+        "x",
+        "pixelfox",
+        "This took 40 hours to animate. Worth it.",
+        "PENDING_REVIEW",
+        "1280x720",
+        "mandelbrot",
+    ),
+    (
+        "tiktok",
+        "chef.marco",
+        "3-ingredient pasta you can make in 10 minutes",
+        "APPROVED",
+        "720x1280",
+        "testsrc",
+    ),
+    (
+        "instagram",
+        "wander.lens",
+        "Sunsets in Lisbon hit different",
+        "QUEUED",
+        "720x1280",
+        "rgbtestsrc",
+    ),
+    (
+        "tiktok",
+        "gymrat.lee",
+        "Form check: the right way to deadlift",
+        "QUEUED",
+        "720x1280",
+        "pal100bars",
+    ),
+    (
+        "x",
+        "techbytes",
+        "The new keyboard switch everyone is talking about",
+        "QUEUED",
+        "720x900",
+        "yuvtestsrc",
+    ),
+    (
+        "instagram",
+        "urban.sketch",
+        "Speed drawing a city skyline",
+        "MARKED_PUBLISHED",
+        "720x1280",
+        "testsrc2",
+    ),
+    (
+        "tiktok",
+        "petpals",
+        "He really thought nobody saw that",
+        "MARKED_PUBLISHED",
+        "720x1280",
+        "cellauto",
+    ),
     ("tiktok", "spam.account", "Not our style", "REJECTED", "720x1280", "smptebars"),
 ]
 
@@ -250,7 +314,9 @@ async def serve(argv: list[str]) -> None:
     )
     storage = Storage(config.data_dir)
     storage.ensure_dirs()
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    logging.basicConfig(
+        level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
+    )
     app = await build_context(config, storage)
     progress = ProgressTracker()
     app.downloads.observer = progress

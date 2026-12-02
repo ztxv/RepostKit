@@ -144,6 +144,7 @@ class WebContext:
 
 
 WEB_CTX: web.AppKey[WebContext] = web.AppKey("repostkit_web", WebContext)
+SESSION_KEY: web.RequestKey[Session] = web.RequestKey("repostkit_session", Session)
 
 
 def get_ctx(request: web.Request) -> WebContext:
@@ -151,7 +152,7 @@ def get_ctx(request: web.Request) -> WebContext:
 
 
 def get_session(request: web.Request) -> Session:
-    session = request.get("session")
+    session = request.get(SESSION_KEY)
     if session is None:  # pragma: no cover - the auth middleware guarantees it
         raise ApiError(401, "unauthorized", "Sign in again.")
     return session
@@ -251,7 +252,7 @@ async def guard_middleware(
         raise ApiError(401, "unauthorized", "Your session has expired.")
     if not ctx.api_limiter.allow(f"s:{session.token[:16]}"):
         raise ApiError(429, "rate_limited", "Too many requests. Slow down a little.")
-    request["session"] = session
+    request[SESSION_KEY] = session
     return await handler(request)
 
 

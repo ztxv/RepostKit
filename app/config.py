@@ -74,8 +74,8 @@ class Config(BaseSettings):
     @field_validator("mini_app_public_url")
     @classmethod
     def _check_mini_app_url(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
+        if value is None or not value.strip():
+            return None  # an empty MINI_APP_PUBLIC_URL= line means "not set"
         value = value.strip()
         parts = urlsplit(value)
         if parts.scheme != "https" or not parts.hostname:
@@ -85,7 +85,13 @@ class Config(BaseSettings):
             )
         if parts.username or parts.password or parts.query or parts.fragment:
             raise ValueError("must not contain credentials, a query string or a fragment")
-        return value.rstrip("/") + "/"
+        try:
+            port = parts.port
+        except ValueError:
+            raise ValueError("has an invalid port") from None
+        # Browsers send a lowercase Origin without the default port: normalise to match.
+        host = parts.hostname + (f":{port}" if port and port != 443 else "")
+        return f"https://{host}{parts.path.rstrip('/')}/"
 
     @field_validator("mini_app_host")
     @classmethod
