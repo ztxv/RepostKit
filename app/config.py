@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 from datetime import date
 from pathlib import Path
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import Field, SecretStr, ValidationError, field_validator
@@ -62,6 +63,43 @@ class Config(BaseSettings):
     instagram_api_version: str = "v27.0"
     instagram_token_expires_at: date | None = None
     instagram_share_to_feed: bool = True
+
+    # Optional: Telegram Mini App (V2). Disabled by default — the classic bot needs no
+    # HTTP service. When enabled, an authenticated web server runs inside the same process.
+    mini_app_enabled: bool = False
+    mini_app_public_url: str | None = None
+    mini_app_host: str = "127.0.0.1"
+    mini_app_port: int = Field(8080, ge=1, le=65535)
+
+    @field_validator("mini_app_public_url")
+    @classmethod
+    def _check_mini_app_url(cls, value: str | None) -> str | None:
+        if value is None or not value.strip():
+            return None  # an empty MINI_APP_PUBLIC_URL= line means "not set"
+        value = value.strip()
+        parts = urlsplit(value)
+        if parts.scheme != "https" or not parts.hostname:
+            raise ValueError(
+                "must be a public https:// URL (Telegram only opens Mini Apps over HTTPS), "
+                "e.g. https://repostkit.example.com"
+            )
+        if parts.username or parts.password or parts.query or parts.fragment:
+            raise ValueError("must not contain credentials, a query string or a fragment")
+        try:
+            port = parts.port
+        except ValueError:
+            raise ValueError("has an invalid port") from None
+        # Browsers send a lowercase Origin without the default port: normalise to match.
+        host = parts.hostname + (f":{port}" if port and port != 443 else "")
+        return f"https://{host}{parts.path.rstrip('/')}/"
+
+    @field_validator("mini_app_host")
+    @classmethod
+    def _check_mini_app_host(cls, value: str) -> str:
+        value = value.strip()
+        if not re.fullmatch(r"[A-Za-z0-9.:\-\[\]]{1,255}", value):
+            raise ValueError("must be a host name or IP address such as 127.0.0.1")
+        return value
 
     @field_validator("instagram_user_id")
     @classmethod
@@ -161,6 +199,18 @@ class Config(BaseSettings):
     @property
     def instagram_partially_configured(self) -> bool:
         return bool(self.instagram_access_token) != bool(self.instagram_user_id)
+
+    @property
+    def mini_app_url(self) -> str | None:
+        """The HTTPS URL Telegram opens, when the Mini App is enabled and reachable."""
+        return self.mini_app_public_url if self.mini_app_enabled else None
+
+    @property
+    def mini_app_origin(self) -> str | None:
+        if not self.mini_app_public_url:
+            return None
+        parts = urlsplit(self.mini_app_public_url)
+        return f"{parts.scheme}://{parts.netloc}"
 
     @property
     def secret_values(self) -> list[str]:

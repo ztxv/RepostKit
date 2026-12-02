@@ -1,4 +1,4 @@
-# RepostKit v1.1
+# RepostKit v2.0
 
 **Discover. Collect. Approve. Publish.**
 
@@ -12,6 +12,11 @@ meme pages and social media operators. Share a TikTok, Instagram or X (Twitter) 
 your bot and it downloads the video, keeps the original safely on your machine, and gives
 you a clean Telegram interface to review, caption, queue and retrieve it — and, optionally,
 publish it to Instagram as a Reel through Meta's official API when *you* confirm it.
+
+**New in V2:** an optional **Telegram Mini App**, a touch-friendly app inside Telegram with
+a library grid, video playback, a drag-to-reorder queue, live download progress and every
+setting, running on the same data as the bot. Use whichever interface you prefer, and
+switch at any time. See [Mini App](#mini-app-v2).
 
 > RepostKit is for content you own or are authorised to download and redistribute. It does
 > not bypass private accounts, logins, DRM or download restrictions.
@@ -29,6 +34,7 @@ publish it to Instagram as a Reel through Meta's official API when *you* confirm
 - [Configuration reference](#configuration-reference)
 - [Commands](#commands)
 - [Workflows](#workflows)
+- [Mini App (V2)](#mini-app-v2)
 - [Instagram publishing](#instagram-publishing) · [Notifications & chat cleanup](#notifications-and-chat-cleanup)
 - [Diagnostics](#diagnostics)
 - [Updating dependencies](#updating-dependencies)
@@ -38,8 +44,8 @@ publish it to Instagram as a Reel through Meta's official API when *you* confirm
 - [Roadmap](#roadmap) · [Contributing](#contributing) · [License](#license)
 
 Detailed guides: [Setup](docs/SETUP.md) · [Architecture](docs/ARCHITECTURE.md) ·
-[Troubleshooting](docs/TROUBLESHOOTING.md) · [Instagram publishing](docs/INSTAGRAM_PUBLISHING.md) ·
-[Roadmap](docs/ROADMAP.md) · [Changelog](CHANGELOG.md)
+[Troubleshooting](docs/TROUBLESHOOTING.md) · [Mini App](docs/MINI_APP.md) · [Instagram publishing](docs/INSTAGRAM_PUBLISHING.md) ·
+[Roadmap](docs/ROADMAP.md) · [Changelog](CHANGELOG.md) · [V2 report](docs/V2_DEVELOPMENT_REPORT.md)
 
 ## Why RepostKit
 
@@ -54,7 +60,9 @@ prepare the post. RepostKit turns that into:
 4. Later, review your collection, approve or queue videos, fix captions, and retrieve the
    file when you post — or tap **📲 Publish to Instagram** and confirm.
 
-Everything happens inside Telegram — no web dashboard, no public server, no port forwarding.
+Everything happens inside Telegram, with no port forwarding. The classic bot needs no
+public server. The optional Mini App needs an HTTPS address that you choose, for example
+a Cloudflare Tunnel.
 
 ## Features
 
@@ -281,18 +289,26 @@ Telegram and stored in SQLite.
 | `INSTAGRAM_API_VERSION` | `v27.0` | Graph API version. |
 | `INSTAGRAM_TOKEN_EXPIRES_AT` | — | *Optional* `YYYY-MM-DD`; enables expiry warnings for 60-day tokens. |
 | `INSTAGRAM_SHARE_TO_FEED` | `true` | Also show published Reels in the profile grid. |
+| `MINI_APP_ENABLED` | `false` | *Optional (V2).* Run the Mini App web server in the bot process. |
+| `MINI_APP_PUBLIC_URL` | — | Public `https://` address that reaches the web server (tunnel/proxy). |
+| `MINI_APP_HOST` | `127.0.0.1` | Interface the web server listens on (Docker sets `0.0.0.0` inside the container). |
+| `MINI_APP_PORT` | `8080` | Port of the local web server. |
 
 **Settings in Telegram:** download quality (Original / up to 1080p / up to 720p), preview
 quality (720p / 480p), default caption behaviour (default preset / random preset / none),
 hashtag defaults, time zone, duplicate detection, posting reminders, background error
 alerts, retention (7 / 30 / 90 days / indefinitely), automatic media cleanup, concurrent
-downloads (1–4), **🔔 Notifications** and **🧽 Chat Cleanup** (V1.1).
+downloads (1–4), **🔔 Notifications** and **🧽 Chat Cleanup** (V1.1), and **🖥️ Interface**
+(Classic Telegram or Mini App, V2). The Mini App's own preferences (theme, reduced motion,
+library view) are stored in the same place.
 
 ## Commands
 
 | Command | |
 |---|---|
-| `/start`, `/menu` | Dashboard |
+| `/start`, `/menu` | Dashboard (in Mini App mode: a launcher for the Mini App) |
+| `/app` | Open the Mini App (V2) |
+| `/classic`, `/dashboard` | Always the classic in-chat dashboard (V2) |
 | `/review` | Review pending videos one by one |
 | `/queue` | Posting queue |
 | `/library` | Media library |
@@ -373,6 +389,38 @@ Reminders that came due while RepostKit was offline are delivered after it resta
 sends a reminder. Nothing is ever published without your tap and confirmation.
 Unattended "publish at the scheduled time" is a possible future feature and is **not**
 part of this release.
+
+## Mini App (V2)
+
+The Mini App is a full interface for RepostKit that opens inside Telegram:
+
+- **Home**: real counts, active downloads, the next queued video and a guided start.
+- **Library**: grid or list, search, filters, bulk actions and lazy-loaded posters.
+- **Video**: native playback (original or labelled preview), contextual actions, a
+  caption editor with presets and hashtags, download, send to Telegram, and Instagram
+  publishing when it is configured.
+- **Queue**: drag or up/down reordering and reminder scheduling. Nothing auto-posts.
+- **Activity**: live progress (real values only), failures with retry, and history.
+- **Settings**: every preference, captions manager, storage, accounts and diagnostics.
+
+It follows Telegram's light/dark theme and uses the native back button and haptics. It
+works from 320 px phones to desktop.
+
+**Enabling it** (full guide: [docs/MINI_APP.md](docs/MINI_APP.md)):
+
+1. In `.env`, set `MINI_APP_ENABLED=true`. The web server listens on `127.0.0.1:8080`.
+2. Give it a public HTTPS address with a tunnel you run, such as
+   `cloudflared tunnel --url http://127.0.0.1:8080`, Tailscale Funnel, ngrok or your own
+   reverse proxy. RepostKit never opens ports or creates tunnels by itself.
+3. Set `MINI_APP_PUBLIC_URL=https://…` and restart.
+4. Optional: BotFather → *Bot Settings → Configure Mini App* with the same URL.
+5. Choose **⚙️ Settings → 🖥️ Interface → Mini App** if you want it as the main interface.
+   Classic stays the default, and `/classic` always brings back the in-chat dashboard.
+
+**Security:** Telegram's signed launch data is verified on the server (HMAC, expiry,
+owner allowlist). Sessions are short-lived and in memory only. Media uses expiring
+per-item signed URLs. Only the built frontend is served, never your data directory.
+Details are in [docs/MINI_APP.md](docs/MINI_APP.md#security-model).
 
 ## Instagram publishing
 
@@ -494,12 +542,17 @@ flowchart LR
     end
     S --> DB[(SQLite)]
     S --> FS[(data/media)]
+    MA[Mini App in Telegram<br/>React] -.->|HTTPS via your tunnel<br/>optional| W[aiohttp web server<br/>same process]
+    W --> S
 ```
 
 - **aiogram 3** handles Telegram (long polling — no public URL needed).
 - **Download pipeline** persists every job, runs yt-dlp as a killable subprocess with
   timeouts, validates with FFprobe, hashes, stores the original and creates previews.
 - **SQLite** holds everything (WAL mode, single connection, serialised access).
+- **Mini App (V2, optional)**: an aiohttp server in the same process serves the prebuilt
+  React app (`app/web/static`) and a JSON API (`app/web/api.py`). The API calls the same
+  services as the bot handlers, so both interfaces always show the same data.
 - **Publishing** (`app/services/publishing.py` + `app/publishers/instagram.py`) persists
   every publication and its Instagram upload ID, and reconciles uncertain outcomes instead
   of retrying them.
@@ -524,6 +577,13 @@ More in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
   `graph.instagram.com` / `rupload.facebook.com` — never in URLs. No password login,
   browser automation or unofficial Instagram APIs are used.
 - Downloads are size-, time- and concurrency-limited.
+- Mini App (V2): disabled by default and bound to `127.0.0.1`. It verifies Telegram's
+  signed `initData` on the server (HMAC-SHA256, 24 h maximum age, owner allowlist) and never
+  trusts `initDataUnsafe`. The bot token is never sent to the browser. API sessions are
+  random, in memory and expire after 12 h. Writes require the app's own `Origin` and JSON.
+  Media links are signed per item and variant, expire within an hour, and are
+  path-confined. Responses carry strict security headers (CSP, `nosniff`,
+  `no-referrer`). Exposing it to the internet is always your own explicit step.
 
 ## Known limitations
 
@@ -547,11 +607,16 @@ More in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 - Conversation state for text input (e.g. "send the new caption") resets if the bot restarts
   mid-input; just tap the button again.
 - Designed for a single owner (or a few trusted IDs) — not a multi-tenant service.
+- Mini App: needs a public HTTPS address that you provide. Sign-in sessions are kept in
+  memory, so the app signs in again silently after a restart. Progress refreshes every few
+  seconds by polling, not by push.
 
 ## Roadmap
 
-- **V1.1 (this release)** — X/Twitter collection, manual Instagram Reels publishing,
-  notification preferences, chat cleanup.
+- **V1.1**: X/Twitter collection, manual Instagram Reels publishing, notification
+  preferences and chat cleanup.
+- **V2.0 (this release)**: the optional Telegram Mini App and the Classic/Mini App
+  interface modes.
 - Next — optional unattended publishing at the scheduled time (explicitly enabled),
   more platforms (YouTube Shorts, Reddit).
 
@@ -567,6 +632,7 @@ pip install -r requirements-dev.txt
 ruff check . && ruff format --check .
 pytest                      # unit + mocked integration tests (uses FFmpeg if available)
 pytest -m live -v           # optional: real downloads, see tests/test_live_smoke.py
+cd frontend && npm ci && npm run build && npx playwright test   # Mini App (V2)
 ```
 
 Please add tests for new behaviour, never commit secrets or media, and describe what you

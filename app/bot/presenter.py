@@ -40,6 +40,7 @@ from app.bot.cards import (
     reminder_text,
     source_label,
 )
+from app.bot.miniapp import add_open_row, miniapp_mode
 from app.bot.publishing_views import progress_text, result_view
 from app.context import AppContext
 from app.database.models import Job, MediaItem, MediaStatus, Publication, PublicationStatus
@@ -157,7 +158,10 @@ class Presenter:
         text = card_text(
             item, tz=self.tz, upload_limit=self.app.upload_limit, header=header, note=note, pub=pub
         )
-        return text, card_keyboard(item, ctx, review, ig=self.app.publishing.configured, pub=pub)
+        kb = card_keyboard(item, ctx, review, ig=self.app.publishing.configured, pub=pub)
+        if miniapp_mode(self.app):
+            kb = add_open_row(self.app, kb, media_id=item.id)
+        return text, kb
 
     def _video_kwargs(self, item: MediaItem, source: VideoSource) -> dict:
         kwargs: dict = {"supports_streaming": True}
@@ -528,6 +532,8 @@ class Presenter:
         pub = await self.app.repos.publications.latest_for(item.id)
         text = reminder_text(item, self.tz, ig)
         kb = reminder_keyboard(item, ig, pub)
+        if miniapp_mode(self.app):
+            kb = add_open_row(self.app, kb, media_id=item.id)
         delivered = False
         last_error: Exception | None = None
         for chat_id in self.app.config.owner_ids:

@@ -9,6 +9,7 @@ from aiogram.types import CallbackQuery, Message
 from app.bot import screens
 from app.bot.callbacks import ChatC, Ntf, Set, Stor, Tz
 from app.bot.handlers.util import delete_quietly, msg_of, safe_answer, show_screen
+from app.bot.miniapp import apply_menu_button
 from app.bot.routes import Routes
 from app.bot.states import Input
 from app.context import AppContext
@@ -71,6 +72,18 @@ async def on_setting(cb: CallbackQuery, callback_data: Set, app: AppContext) -> 
         await show_screen(cb, app, *(await screens.chat_cleanup_screen(app, _chat_id(cb))))
         await safe_answer(cb)
         return
+    elif k == "ui":
+        if app.config.mini_app_url is None:
+            await safe_answer(
+                cb,
+                "The Mini App isn't set up yet. Set MINI_APP_ENABLED=true and "
+                "MINI_APP_PUBLIC_URL in .env (see docs/MINI_APP.md), then restart.",
+                alert=True,
+            )
+            return
+        mode = "classic" if s.interface_mode == "miniapp" else "miniapp"
+        await app.settings.update(interface_mode=mode)
+        await apply_menu_button(cb.bot, app)  # type: ignore[arg-type]
     elif k == "ig":
         from app.bot.handlers.publish import instagram_status_screen
 

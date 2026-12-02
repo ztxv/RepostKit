@@ -46,3 +46,49 @@ jobs:
           code=$?
           test "$code" -eq 2 || { echo "expected exit code 2 (missing config), got $code"; exit 1; }
           docker run --rm repostkit:ci sh -c 'ffmpeg -version | head -1 && ffprobe -version | head -1'
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Type-check and build
+        run: npm run build
+      - name: Committed build is up to date
+        run: git diff --exit-code -- ../app/web/static || { echo "Run 'npm run build' in frontend/ and commit app/web/static"; exit 1; }
+
+  e2e:
+    runs-on: ubuntu-latest
+    needs: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install FFmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Install dependencies
+        run: |
+          pip install -r requirements-dev.txt
+          cd frontend && npm ci && npx playwright install --with-deps chromium
+      - name: End-to-end tests (dev server, isolated seeded data, mock Telegram)
+        working-directory: frontend
+        env:
+          PYTHON: python
+        run: npx playwright test

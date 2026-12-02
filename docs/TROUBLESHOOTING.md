@@ -102,6 +102,11 @@ docker compose build --pull --no-cache && docker compose up -d
 
 If a new yt-dlp release causes problems, pin the previous one: `pip install yt-dlp==<version>`.
 
+## Mini App (V2)
+
+See the troubleshooting section of [MINI_APP.md](MINI_APP.md#troubleshooting)
+("Open RepostKit in Telegram", sign-in refused, blank screen, tunnel errors, videos that won't play).
+
 ## Logs
 
 `DATA_DIR/logs/repostkit.log` (rotated, 3 × 5 MB), also printed to the console /

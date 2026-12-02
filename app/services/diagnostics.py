@@ -120,6 +120,8 @@ class DiagnosticsService:
         self.config_summary = config_summary
         self.telegram_check = telegram_check
         self.started_at = started_at or time.time()
+        # Optional async check for the Mini App web service (set by main.run).
+        self.mini_app_check: Callable[[], Awaitable[tuple[str, str]]] | None = None
 
     def sanitize(self, text: str) -> str:
         home = str(Path.home())
@@ -228,6 +230,12 @@ class DiagnosticsService:
         failed = await self.repos.jobs.count_by_status([JobStatus.FAILED.value])
         report.add("Jobs", WARN if failed else OK, f"{active} in progress · {failed} failed")
         await self._publishing_checks(report)
+        if self.mini_app_check is not None:
+            try:
+                status, detail = await self.mini_app_check()
+            except Exception as exc:
+                status, detail = WARN, f"check failed: {type(exc).__name__}"
+            report.add("Mini App", status, detail)
         s = self.settings.current
         silent = [
             label

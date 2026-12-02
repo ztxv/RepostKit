@@ -25,6 +25,7 @@ from app.bot.callbacks import (
     Tz,
 )
 from app.bot.cards import HOME_BTN, short_line
+from app.bot.miniapp import open_button
 from app.context import AppContext
 from app.database.models import ACTIVE_JOB_STATUSES, CaptionPreset, HashtagGroup, Job, JobStatus
 from app.database.repositories import ACTIVE_LIBRARY_STATUSES
@@ -33,6 +34,8 @@ from app.services.captions import CaptionContext, render_template
 from app.services.diagnostics import ICONS
 from app.services.settings import (
     CAPTION_MODE_LABELS,
+    COMMON_TIMEZONES,
+    INTERFACE_LABELS,
     NOTIFICATION_EVENTS,
     NOTIFY_LABELS,
     PREVIEW_LABELS,
@@ -48,19 +51,6 @@ from app.utils.timeutil import fmt_local, from_iso
 Screen = tuple[str, InlineKeyboardMarkup]
 PAGE_SIZE = 8
 
-COMMON_TIMEZONES = [
-    "UTC",
-    "Europe/London",
-    "Europe/Berlin",
-    "America/New_York",
-    "America/Chicago",
-    "America/Los_Angeles",
-    "Asia/Dubai",
-    "Asia/Karachi",
-    "Asia/Kolkata",
-    "Asia/Singapore",
-    "Australia/Sydney",
-]
 
 LIB_STATUS_FILTERS: dict[str, tuple[str, list[str] | None, bool | None]] = {
     # key: (label, statuses, saved)
@@ -150,7 +140,42 @@ async def dashboard(app: AppContext) -> Screen:
         InlineKeyboardButton(text="🩺 Diagnostics", callback_data=Nav(to="diag").pack()),
         InlineKeyboardButton(text="❓ Help", callback_data=Nav(to="help").pack()),
     )
+    app_btn = open_button(app, "📱 Open Mini App")
+    if app_btn is not None:
+        kb.row(app_btn)
     return "\n".join(lines), kb.as_markup()
+
+
+async def launcher(app: AppContext) -> Screen:
+    """Mini App mode home: a compact message with the launch button (no full dashboard)."""
+    counts = await app.repos.media.counts_by_status()
+    failed = await app.repos.jobs.count_by_status([JobStatus.FAILED.value])
+    active = await app.repos.jobs.count_by_status([s.value for s in ACTIVE_JOB_STATUSES])
+    parts = [
+        f"🕓 {counts['PENDING_REVIEW']} to review",
+        f"📅 {counts['QUEUED']} queued",
+    ]
+    if active:
+        parts.append(f"⏳ {active} downloading")
+    if failed:
+        parts.append(f"⚠️ {failed} failed")
+    text = "\n".join(
+        [
+            f"<b>{APP_NAME}</b>",
+            f"<i>{TAGLINE}</i>",
+            "",
+            " · ".join(parts),
+            "",
+            "Open the app to review, queue and publish. Share or paste a TikTok, Instagram or "
+            "X link here any time to collect it.",
+        ]
+    )
+    kb = InlineKeyboardBuilder()
+    app_btn = open_button(app, "📱 Open RepostKit")
+    if app_btn is not None:
+        kb.row(app_btn)
+    kb.row(InlineKeyboardButton(text="🧭 Classic Dashboard", callback_data=Nav(to="home").pack()))
+    return text, kb.as_markup()
 
 
 def review_empty() -> Screen:
@@ -515,6 +540,8 @@ def settings_screen(app: AppContext) -> Screen:
         f"🗄️ Media retention: <b>{retention_label(s.retention_days)}</b>",
         f"🧹 Automatic media cleanup: <b>{_onoff(s.auto_cleanup)}</b>",
         f"🚦 Concurrent downloads: <b>{s.max_concurrent_downloads}</b>",
+        f"🖥️ Interface: <b>{INTERFACE_LABELS[s.interface_mode]}</b>"
+        + ("" if app.config.mini_app_url else " <i>(Mini App not set up)</i>"),
         "",
         "🔔 <b>Notifications</b> and 🧽 <b>Chat Cleanup</b> have their own screens below.",
         "<i>Tap a setting to change it. Secrets (bot token, cookies, Instagram token) stay in "
@@ -532,6 +559,7 @@ def settings_screen(app: AppContext) -> Screen:
     kb.row(b("🧹 Auto Cleanup", "ac"), b("🚦 Concurrency", "mcd"))
     kb.row(b("🔔 Notifications", "ntf"), b("🧽 Chat Cleanup", "chat"))
     kb.row(b("💾 Storage", "sto"), b("📲 Instagram", "ig"))
+    kb.row(b("🖥️ Interface", "ui"))
     kb.row(HOME_BTN)
     return "\n".join(lines), kb.as_markup()
 
