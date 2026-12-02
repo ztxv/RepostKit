@@ -2,6 +2,51 @@
 
 All notable changes to RepostKit. Versions follow [semantic versioning](https://semver.org/).
 
+## [2.0.0] — 2026-12-02
+
+### Added
+- **Telegram Mini App** (optional, off by default), served by an aiohttp server in the bot
+  process and built with React + TypeScript + Vite:
+  - Home: real counts, active downloads, up next, recent videos and a guided start.
+  - Add video: platform detection as you type, duplicate and in-progress warnings.
+  - Library: grid/list, search, status chips with counts, filters, sorting, multi-select
+    bulk actions with confirmation, and infinite scrolling with lazy posters.
+  - Video detail: native playback (original or labelled preview), contextual actions,
+    an undoable reject, caption editor with presets/hashtags and a 2200 limit, download,
+    send to Telegram, and Instagram publishing through the existing state machine.
+  - Queue: drag and up/down reordering with server-side conflict checks, reminder
+    scheduling, and an upcoming view grouped by day.
+  - Activity: live progress (real values only), failure details, retry, and history.
+  - Settings: theme, reduced motion, interface mode, downloads, content, notifications,
+    chat cleanup, storage, accounts, diagnostics and the captions manager.
+  - Telegram integration: theme sync, header/bottom-bar colours, BackButton, haptics, safe
+    areas, closing confirmation for unsaved edits, deep links, and version-gated features.
+- **Interface modes**: Classic (default, also for existing installs) or Mini App. Switch
+  from ⚙️ Settings → 🖥️ Interface or inside the app. Commands `/app`, `/classic`, `/dashboard`.
+  In Mini App mode, the chat menu button opens the app and `/menu` shows a launcher.
+- JSON API (`/api/*`) with server-side Telegram `initData` verification, in-memory
+  sessions, same-origin writes, rate limits, strict security headers and signed,
+  expiring media URLs with Range support.
+- `python -m app devserver`: browser development on 127.0.0.1 with isolated demo data and
+  a mock Telegram client, and no real bot token.
+- Diagnostics: a Mini App row (configuration and local health). `check` shows the
+  Mini App settings.
+- Tests: 73 new Python tests (auth, API, security, interface modes) and 16 Playwright
+  end-to-end tests (including widths from 320 px to 1280 px). CI builds the frontend,
+  checks that the committed build is current, and runs the end-to-end suite.
+- Docs: [docs/MINI_APP.md](docs/MINI_APP.md) (setup, tunnels, BotFather, security,
+  development, troubleshooting).
+
+### Changed
+- Media lifecycle actions moved into a shared `MediaActions` service used by the bot and the
+  API (same rules and messages). Transitions to the current status are idempotent.
+- Docker Compose publishes the Mini App port on `127.0.0.1` only.
+
+### Migration
+- No database migration. New preferences are stored in the existing settings table, with
+  defaults that keep the classic interface. Nothing is exposed unless you set
+  `MINI_APP_ENABLED=true` and provide your own HTTPS address.
+
 ## [1.1.0] — 2026-12-02
 
 ### Added

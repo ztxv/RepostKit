@@ -183,3 +183,8 @@ docker compose build --pull && docker compose up -d
 The database upgrades itself on first start (V1.1 adds new tables/columns only; existing
 videos, queue, captions and settings are kept). Make a copy of `DATA_DIR` first if you like
 — with the bot stopped, copy the whole folder.
+
+**Upgrading to V2.0:** there is no database migration, and the bot keeps its classic
+interface. The optional Mini App stays off until you enable it. See
+[MINI_APP.md](MINI_APP.md) and the migration notes in
+[V2_DEVELOPMENT_REPORT.md](V2_DEVELOPMENT_REPORT.md#6-migration-notes-11--20).

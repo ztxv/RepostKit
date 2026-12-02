@@ -1,7 +1,9 @@
 # Architecture
 
 RepostKit is a single Python process: an aiogram bot (long polling) on top of a few plain
-services, SQLite, and the local filesystem. No web server, queue broker or external database.
+services, SQLite, and the local filesystem. There is no queue broker or external database.
+Since V2, an **optional** aiohttp web server in the same process serves the Telegram Mini
+App. It is off by default.
 
 ```mermaid
 flowchart TB
@@ -52,6 +54,16 @@ flowchart TB
 | `app/bot/tracking.py` | Request middleware recording every message the bot sends |
 | `app/bot/publishing_views.py` | Publish confirmation, progress, result and `/instagram` screens |
 | `app/bot/` | Callback schema, cards/screens (text + keyboards), presenter, middleware, handlers |
+| `app/services/actions.py` | `MediaActions`: approve/reject/save/queue/restore/delete. The bot and the API share it (V2) |
+| `app/services/progress.py` | In-memory job progress and the change counter behind `/api/sync` (V2) |
+| `app/services/posters.py` | Lazy poster generation for library thumbnails (V2) |
+| `app/bot/miniapp.py` | Interface mode, launch URLs, `web_app` buttons and the chat menu button (V2) |
+| `app/web/server.py` | aiohttp app: guard middleware (auth, Origin, rate limits, body limits, headers) and the static whitelist (V2) |
+| `app/web/auth.py` | `initData` verification, in-memory sessions, signed media URLs (V2) |
+| `app/web/api.py` | JSON API routes with pydantic validation (V2) |
+| `app/web/serialize.py` | Database rows → API JSON (never exposes paths) (V2) |
+| `app/web/devserver.py` | `python -m app devserver`: local-only browser development with a mock Telegram (V2) |
+| `frontend/` | React + TypeScript + Vite source of the Mini App; builds into `app/web/static` (V2) |
 | `app/utils/` | Redaction, safe subprocess runner, logging, time and text helpers |
 
 ## Key decisions
@@ -97,6 +109,55 @@ flowchart TB
 - **Notifications** map each event to notify / silent (`disable_notification`) / off.
   Telegram never notifies for edits, so an outcome that should *notify* replaces the quiet
   progress message with a new message.
+
+## Mini App (V2)
+
+```mermaid
+flowchart LR
+    TG[Telegram client<br/>WebView] -->|HTTPS, owner's tunnel| WS
+    subgraph Process[RepostKit process]
+      WS[aiohttp server<br/>127.0.0.1:8080] --> G[guard middleware]
+      G --> API[app/web/api.py]
+      API --> SV[Same services as the bot]
+      BOT[aiogram bot] --> SV
+    end
+    SV --> DB[(SQLite)]
+```
+
+- **One process, one source of truth.** The web server starts beside the dispatcher when
+  `MINI_APP_ENABLED=true`. API handlers call the same services (`MediaActions`,
+  `QueueService`, `CaptionService`, `SettingsService`, `PublishingService`, `DownloadService`)
+  that the bot's handlers use. Lifecycle rules therefore can't diverge.
+- **Authentication.** The client sends the raw `initData` string to
+  `POST /api/auth/session`. The server checks Telegram's HMAC (`WebAppData` key derived from
+  the bot token), rejects duplicate keys, expired launches (more than 24 h old), bot users
+  and anyone not in `TELEGRAM_OWNER_ID`. It then issues a random bearer token kept only in
+  memory (12 h, at most 32 sessions). `initDataUnsafe` is never used for identity. RepostKit
+  has no owner-discovery mode: configuration fails without at least one numeric
+  `TELEGRAM_OWNER_ID`, so the web server can't run with no owner.
+- **Request guard.** Every `/api/*` request except sign-in and health needs a valid session
+  whose user is still an owner. Writes need `Content-Type: application/json` and, when an
+  `Origin` is sent, the configured public origin. Per-IP rate limits apply (stricter for
+  sign-in), and bodies are capped. Responses get CSP, `nosniff`, `no-referrer`,
+  `frame-ancestors` limited to Telegram, and `no-store` for the API.
+- **Static files.** Only files that the build produced under `app/web/static` are served.
+  The data directory is never a static root.
+- **Media.** Files are streamed only through `GET /api/files/{id}/{variant}`. The URL
+  carries an HMAC over (id, variant, expiry, download), valid for at most 60 minutes, and is
+  handed out only inside authenticated API responses. Paths are resolved from the database
+  and confined to `DATA_DIR`. Range requests are supported for seeking.
+- **Freshness.** `GET /api/sync` returns a revision number (SQLite `total_changes` + the
+  progress counter). The client polls it every 1.5 s while jobs are active (5 s otherwise,
+  paused when hidden) and invalidates its queries when the revision changes. This avoids
+  WebSockets and still reflects changes made from the bot within seconds.
+- **Interface mode.** `interface_mode` (`classic` default / `miniapp`) is stored in the
+  existing settings key/value table, so no migration is needed. In Mini App mode `/menu`
+  shows a launcher and the chat menu button opens the app. `/classic` always shows the old
+  dashboard. Switching never deletes or stops anything.
+- **Frontend.** React 19, TanStack Query and plain CSS tokens. It uses a per-tab navigation
+  stack synced with Telegram's BackButton, and bottom sheets for actions. Telegram features
+  are feature-detected by WebApp version. The build is deterministic and committed, so the
+  Python package and Docker image need no Node.
 
 ## Download pipeline
 
@@ -184,3 +245,6 @@ transaction at startup and are tracked with `PRAGMA user_version`; never edit ol
 |---|---|---|
 | 1 | 1.0 | Initial schema |
 | 2 | 1.1 | `media_items.media_count`; `publications` (+ partial unique index for open publications); `chat_messages`. Additive only. |
+
+V2.0 adds **no migration**. New preferences (interface mode, theme, reduced motion,
+library view) live in the existing `settings` key/value table with defaults.

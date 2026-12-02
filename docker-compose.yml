@@ -8,6 +8,12 @@ services:
     environment:
       # Inside the container data always lives on the volume below.
       DATA_DIR: /data
+      # The Mini App web server (only runs when MINI_APP_ENABLED=true in .env) listens on
+      # all interfaces *inside* the container; the port mapping below publishes it on the
+      # host's loopback only, for a tunnel/reverse proxy running on the same machine.
+      MINI_APP_HOST: 0.0.0.0
+    ports:
+      - "127.0.0.1:8080:8080"
     volumes:
       - repostkit-data:/data
     security_opt:
