@@ -416,7 +416,7 @@ async def captions(app: AppContext) -> Screen:
         f"Default hashtags: {esc(default_group.name) if default_group else '—'}",
         "",
         "Variables: <code>{creator}</code> <code>{platform}</code> <code>{source_url}</code> "
-        "<code>{original_caption}</code>",
+        "<code>{original_caption}</code> <code>{community}</code>",
     ]
     kb = InlineKeyboardBuilder()
     kb.row(

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-// The dev server seeds 10 demo videos: 3 pending, 1 approved, 3 queued, 2 published,
+// The dev server seeds 11 demo videos: 4 pending (one from Reddit), 1 approved, 3 queued, 2 published,
 // 1 rejected, one failed download and one in-progress download.
 
 type MockCall = { name: string; arg: unknown };
@@ -22,7 +22,7 @@ const tab = (page: Page, name: string) => page.locator(".tab", { hasText: name }
 
 test("home shows real data and Telegram is initialised once", async ({ page }) => {
   const errors = await open(page);
-  await expect(visible(page).locator(".stat", { hasText: "To review" })).toContainText("3");
+  await expect(visible(page).locator(".stat", { hasText: "To review" })).toContainText("4");
   await expect(visible(page).locator(".stat", { hasText: "In queue" })).toContainText("3");
   await expect(visible(page).getByText("1 download failed")).toBeVisible();
   const names = (await calls(page)).map((c) => c.name);
@@ -43,9 +43,9 @@ test("refuses to work outside Telegram or with forged launch data", async ({ pag
 test("navigation, detail screen and the Telegram back button", async ({ page }) => {
   await open(page);
   await tab(page, "Library");
-  await expect(visible(page).locator(".mcard")).toHaveCount(9);
+  await expect(visible(page).locator(".mcard")).toHaveCount(10);
   await visible(page).locator(".chip", { hasText: "To review" }).click();
-  await expect(visible(page).locator(".mcard")).toHaveCount(3);
+  await expect(visible(page).locator(".mcard")).toHaveCount(4);
   await visible(page).locator(".mcard").first().click();
   await expect(visible(page).getByRole("heading", { name: /^@/ })).toBeVisible();
   await expect(visible(page).getByText("Pending review")).toBeVisible();
@@ -70,7 +70,7 @@ test("approving a video updates every view", async ({ page }) => {
   await expect(page.locator(".toast", { hasText: "Approved" })).toBeVisible();
   await expect(visible(page).locator(".pill", { hasText: "Approved" }).first()).toBeVisible();
   await tgBack(page);
-  await expect(visible(page).locator(".mcard")).toHaveCount(2);
+  await expect(visible(page).locator(".mcard")).toHaveCount(3);
   expect(label).toBeTruthy();
   await tab(page, "Home");
   await expect(visible(page).locator(".stat", { hasText: "Approved" })).toContainText("2");
@@ -259,5 +259,24 @@ for (const width of [320, 375, 390, 430]) {
     const box = await visible(page).locator(".save-video .btn").boundingBox();
     expect(box!.x).toBeGreaterThanOrEqual(0);
     expect(box!.x + box!.width).toBeLessThanOrEqual(width);
+    // Action labels (Approve / Queue / Reject) are never cut off with an ellipsis.
+    const clipped = await visible(page)
+      .locator(".btn-row .btn > span")
+      .evaluateAll((spans) => spans.filter((s) => s.scrollWidth > s.clientWidth).map((s) => s.textContent));
+    expect(clipped).toEqual([]);
   });
 }
+
+test("library filters by Reddit and shows the subreddit", async ({ page }) => {
+  await open(page);
+  await tab(page, "Library");
+  await visible(page).getByRole("button", { name: "Filter and sort" }).click();
+  const group = page.getByRole("radiogroup", { name: "Platform" });
+  await expect(group.getByRole("radio")).toHaveCount(6);
+  await group.getByRole("radio", { name: "Reddit" }).click();
+  await page.getByRole("button", { name: "Show results" }).click();
+  await expect(visible(page).locator(".mcard")).toHaveCount(1);
+  await visible(page).locator(".mcard").first().click();
+  await expect(visible(page).getByRole("heading", { name: "u/clipmaker42" })).toBeVisible();
+  await expect(visible(page).getByText("r/aww")).toBeVisible();
+});

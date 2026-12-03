@@ -645,18 +645,24 @@ p {
   gap: 8px;
 }
 .btn-row > .btn {
-  flex: 1 1 0;
+  flex: 1 1 auto;
   min-width: 0;
 }
 .btn-row > .btn > span {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* Very narrow phones (e.g. 320 px): three actions fit side by side without clipping. */
-@media (max-width: 359px) {
+/* Narrow phones (320–389 px): three actions fit side by side without clipping. */
+@media (max-width: 389px) {
   .btn-row {
     gap: 6px;
   }
+  .btn-row > .btn {
+    padding: 0 10px;
+    gap: 6px;
+  }
+}
+@media (max-width: 359px) {
   .btn-row > .btn {
     padding: 0 8px;
     font-size: 14px;
@@ -784,7 +790,8 @@ p {
 .chip:active {
   transform: scale(0.97);
 }
-.chip[aria-pressed="true"] {
+.chip[aria-pressed="true"],
+.chip[aria-checked="true"] {
   background: var(--accent-soft);
   border-color: transparent;
   color: var(--accent-text);
@@ -2415,4 +2422,11 @@ button.cell:active {
 }
 .save-alt:disabled {
   opacity: 0.6;
+}
+
+/* V2.2: platform filter (five platforms wrap instead of squeezing into one row) */
+.chip-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }

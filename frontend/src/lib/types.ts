@@ -26,6 +26,10 @@ export interface MediaSummary {
   platform: string;
   platform_name: string;
   creator: string | null;
+  /** "@name", or "u/name" on Reddit. */
+  creator_handle: string | null;
+  /** Where it was posted, e.g. "r/videos" (Reddit). */
+  community: string | null;
   caption: string;
   status: Status;
   status_label: string;
@@ -123,7 +127,7 @@ export interface Bootstrap {
   app: { name: string; tagline: string; version: string };
   user: { id: number; first_name: string };
   settings: UiSettings;
-  platforms: { key: string; name: string }[];
+  platforms: { key: string; name: string; available: boolean; note: string | null }[];
   bot_username: string | null;
   instagram: { configured: boolean };
   features: { telegram_delivery: boolean; ffmpeg: boolean };
@@ -293,6 +297,8 @@ export interface InspectedLink {
   platform_name: string;
   url: string;
   needs_resolution: boolean;
+  /** Recognised, but this platform can't be collected right now (and why). */
+  unavailable: string | null;
   duplicate: MediaSummary | null;
   in_flight_job: number | null;
 }

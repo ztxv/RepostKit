@@ -27,7 +27,7 @@ export function Thumb({ item, poster, children }: { item: MediaSummary; poster?:
 }
 
 function title(item: MediaSummary) {
-  return item.creator ? `@${item.creator}` : item.platform_name;
+  return item.creator_handle ?? item.platform_name;
 }
 
 export function MediaCard({

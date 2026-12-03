@@ -89,7 +89,7 @@ export function Home({ boot, enter }: { boot: Bootstrap; enter?: string }) {
                 <ol className="steps">
                   <li>
                     <span className="n">1</span>
-                    <span>Paste a TikTok, Instagram or X link above — or share it to the bot in Telegram.</span>
+                    <span>Paste a TikTok, Instagram, X or Reddit link above — or share it to the bot in Telegram.</span>
                   </li>
                   <li>
                     <span className="n">2</span>
@@ -132,7 +132,7 @@ export function Home({ boot, enter }: { boot: Bootstrap; enter?: string }) {
                     <Thumb item={d.next_up} />
                     <span className="grow">
                       <span className="strong ellipsis" style={{ display: "block" }}>
-                        {d.next_up.creator ? `@${d.next_up.creator}` : d.next_up.platform_name}
+                        {d.next_up.creator_handle ?? d.next_up.platform_name}
                       </span>
                       <span className="muted small clamp-2" style={{ marginTop: 2 }}>
                         {d.next_up.caption || "No caption"}

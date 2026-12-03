@@ -44,6 +44,7 @@ export function AddVideoSheet({ close, initial = "" }: { close: () => void; init
   const links = debounced.length > 6 ? (inspect.data?.links ?? []) : [];
   const rejected = debounced.length > 6 ? (inspect.data?.rejected ?? []) : [];
   const anyDuplicate = links.some((l) => l.duplicate);
+  const collectable = links.filter((l) => !l.unavailable);
 
   const submit = useMutation({
     mutationFn: () => post<{ jobs: Job[]; skipped: { url: string; job_id: number }[] }>("api/jobs", { text: text.trim(), force }),
@@ -71,15 +72,15 @@ export function AddVideoSheet({ close, initial = "" }: { close: () => void; init
           variant="primary"
           block
           loading={submit.isPending}
-          disabled={!text.trim() || (debounced === text.trim() && inspect.isSuccess && links.length === 0)}
+          disabled={!text.trim() || (debounced === text.trim() && inspect.isSuccess && collectable.length === 0)}
           onClick={() => submit.mutate()}
         >
-          {links.length > 1 ? `Collect ${links.length} videos` : "Collect video"}
+          {collectable.length > 1 ? `Collect ${collectable.length} videos` : "Collect video"}
         </Button>
       }
     >
       <label className="label" htmlFor="add-text">
-        Paste a TikTok, Instagram or X (Twitter) link — or a message containing several.
+        Paste a TikTok, Instagram, X (Twitter) or Reddit link — or a message containing several.
       </label>
       <textarea
         id="add-text"
@@ -148,6 +149,11 @@ export function AddVideoSheet({ close, initial = "" }: { close: () => void; init
                 </button>
               )}
               {l.in_flight_job && <div className="small muted" style={{ marginTop: 4 }}>Already downloading</div>}
+              {l.unavailable && (
+                <div className="small" style={{ color: "var(--warn)", marginTop: 4 }}>
+                  {l.unavailable}
+                </div>
+              )}
             </div>
           </div>
         ))}
@@ -157,7 +163,7 @@ export function AddVideoSheet({ close, initial = "" }: { close: () => void; init
               <Link2 size={17} />
             </span>
             <div className="grow small muted">
-              {rejected.length ? "That link isn't a supported video link." : "No supported link found yet."} Supported: TikTok, Instagram Reels/posts and X (Twitter) posts.
+              {rejected.length ? "That link isn't a supported video link." : "No supported link found yet."} Supported: TikTok, Instagram Reels/posts, X (Twitter) posts and Reddit videos.
             </div>
           </div>
         )}

@@ -201,7 +201,7 @@ function QueueRow({
   const schedule = useSchedule();
   const action = useMediaAction();
   const toast = useToast();
-  const name = item.creator ? `@${item.creator}` : item.platform_name;
+  const name = item.creator_handle ?? item.platform_name;
   const openMenu = () =>
     menu(name, [
       { label: item.scheduled_at ? "Change schedule" : "Schedule reminder", icon: CalendarClock, onSelect: () => schedule(item.id, item.scheduled_at, timezone) },
@@ -283,7 +283,7 @@ function Upcoming({ items, timezone }: { items: QueueItem[]; timezone: string })
                 </span>
                 <span className="grow" style={{ minWidth: 0 }}>
                   <span className="strong ellipsis" style={{ display: "block", fontSize: 14.5 }}>
-                    {it.creator ? `@${it.creator}` : it.platform_name}
+                    {it.creator_handle ?? it.platform_name}
                   </span>
                   <span className="muted small ellipsis" style={{ display: "block" }}>
                     {it.caption || "No caption"}
@@ -302,7 +302,7 @@ function Upcoming({ items, timezone }: { items: QueueItem[]; timezone: string })
               <div key={it.id} className="job" style={{ alignItems: "center" }}>
                 <span className="grow" style={{ minWidth: 0 }}>
                   <span className="strong ellipsis" style={{ display: "block", fontSize: 14.5 }}>
-                    #{it.queue_position} · {it.creator ? `@${it.creator}` : it.platform_name}
+                    #{it.queue_position} · {it.creator_handle ?? it.platform_name}
                   </span>
                   <span className="muted small ellipsis" style={{ display: "block" }}>
                     {it.caption || "No caption"}

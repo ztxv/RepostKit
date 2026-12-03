@@ -204,6 +204,14 @@ DEMO = [
         "cellauto",
     ),
     ("tiktok", "spam.account", "Not our style", "REJECTED", "720x1280", "smptebars"),
+    (
+        "reddit",
+        "clipmaker42",
+        "My cat discovered the robot vacuum",
+        "PENDING_REVIEW",
+        "1280x720",
+        "testsrc2",
+    ),
 ]
 
 
@@ -244,13 +252,17 @@ async def seed(app, storage: Storage, progress: ProgressTracker) -> None:  # typ
             "tiktok": f"https://www.tiktok.com/@{creator}/video/{source_id}",
             "instagram": f"https://www.instagram.com/reel/DEMO{index:04d}/",
             "x": f"https://x.com/{creator}/status/{source_id}",
+            "reddit": f"https://www.reddit.com/comments/demo{index:02d}/",
         }[platform]
+        if platform == "reddit":
+            source_id = f"demo{index:02d}"
         item = await repos.media.create(
             platform=platform,
             source_id=source_id,
             original_url=url,
             canonical_url=url,
             creator=creator,
+            community="r/aww" if platform == "reddit" else None,
             original_caption=caption,
             caption=f"{caption}\n\nCredit: @{creator}\n\n#memes #funny #reels",
             duration=info.duration,

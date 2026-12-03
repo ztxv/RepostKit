@@ -93,7 +93,7 @@ export function CaptionsScreen({ enter }: { enter?: string }) {
             </div>
             {d.presets.length === 0 ? (
               <div className="card">
-                <EmptyState icon={Sparkles} title="No presets" text="A preset is a caption template, e.g. “{original_caption} — via @{creator}”." />
+                <EmptyState icon={Sparkles} title="No presets" text="A preset is a caption template, e.g. “{original_caption} — via {creator}”." />
               </div>
             ) : (
               <div className="group">
@@ -202,7 +202,7 @@ function PresetSheet({ preset, close, variables }: { preset?: Preset; close: () 
       <label className="label" htmlFor="preset-name">Name</label>
       <input id="preset-name" className="input" data-autofocus value={name} maxLength={40} onChange={(e) => setName(e.target.value)} placeholder="e.g. Credit creator" />
       <label className="label" htmlFor="preset-template" style={{ marginTop: 14 }}>Template</label>
-      <textarea id="preset-template" className="textarea" value={template} maxLength={2000} onChange={(e) => setTemplate(e.target.value)} placeholder="{original_caption}&#10;&#10;🎥 @{creator}" />
+      <textarea id="preset-template" className="textarea" value={template} maxLength={2000} onChange={(e) => setTemplate(e.target.value)} placeholder="{original_caption}&#10;&#10;🎥 {creator}" />
       <div className="row gap-6" style={{ flexWrap: "wrap", marginTop: 8 }}>
         {variables.map((v) => (
           <button key={v} type="button" className="chip" style={{ height: 30, fontFamily: "var(--mono)", fontSize: 12 }} onClick={() => insert(v)}>

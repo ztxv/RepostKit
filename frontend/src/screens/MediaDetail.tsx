@@ -160,7 +160,7 @@ export function MediaDetail({ id, boot, enter }: { id: number; boot: Bootstrap; 
 
   return (
     <Screen
-      title={d ? (d.creator ? `@${d.creator}` : d.platform_name) : "Video"}
+      title={d ? (d.creator_handle ?? d.platform_name) : "Video"}
       actions={
         <>
           {d && (d.actions.includes("save") || d.actions.includes("unsave")) && (
@@ -216,6 +216,7 @@ export function MediaDetail({ id, boot, enter }: { id: number; boot: Bootstrap; 
                 <span className="pill">
                   <PlatformGlyph platform={d.platform} size={12} /> {d.platform_name}
                 </span>
+                {d.community && <span className="pill">{d.community}</span>}
                 {d.queue_position != null && <span className="pill queued">#{d.queue_position} in queue</span>}
                 <span className="faint small">#{d.id}</span>
               </div>
@@ -290,7 +291,7 @@ export function MediaDetail({ id, boot, enter }: { id: number; boot: Bootstrap; 
                 <KV k="Duration" v={duration(d.duration) || "—"} />
                 <KV k="Resolution" v={d.width && d.height ? `${d.width}×${d.height}` : "—"} />
                 <KV k="Size" v={bytes(d.file_size)} />
-                <KV k="Format" v={[d.container, d.video_codec, d.audio_codec].filter(Boolean).join(" · ") || "—"} />
+                <KV k="Format" v={[d.container, d.video_codec, d.audio_codec ?? (d.video_codec ? "no audio" : null)].filter(Boolean).join(" · ") || "—"} />
                 <KV k={d.published_at ? "Published" : "Updated"} v={dateTimeShort(d.published_at ?? d.updated_at)} />
               </dl>
               {d.source_url && (

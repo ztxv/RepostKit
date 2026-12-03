@@ -371,12 +371,24 @@ function FilterSheet({
       }
     >
       <h3 className="section-label" style={{ marginTop: 6 }}>Platform</h3>
-      <Segmented
-        label="Platform"
-        value={platform}
-        onChange={setPlatform}
-        options={[{ value: "all", label: "All" }, ...platforms.map((p) => ({ value: p.key, label: p.name.replace(" (Twitter)", "") }))]}
-      />
+      <div className="chip-wrap" role="radiogroup" aria-label="Platform">
+        {[{ key: "all", name: "All" }, ...platforms].map((p) => (
+          <button
+            key={p.key}
+            type="button"
+            role="radio"
+            className="chip"
+            aria-checked={platform === p.key}
+            onClick={() => {
+              haptic.select();
+              setPlatform(p.key);
+            }}
+          >
+            {p.key !== "all" && <PlatformGlyph platform={p.key} size={14} />}
+            {p.name.replace(" (Twitter)", "")}
+          </button>
+        ))}
+      </div>
       <h3 className="section-label" style={{ marginTop: 20 }}>Sort</h3>
       <Segmented
         label="Sort"
