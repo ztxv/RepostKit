@@ -215,7 +215,7 @@ async def bootstrap(request: web.Request) -> web.Response:
             "app": {"name": APP_NAME, "tagline": TAGLINE, "version": __version__},
             "user": {"id": session.user_id, "first_name": session.first_name},
             "settings": ui_settings(app.settings.current),
-            "platforms": platforms(),
+            "platforms": platforms(app.parser),
             "bot_username": ctx.bot_username,
             "instagram": {"configured": app.publishing.configured},
             "features": {
@@ -764,6 +764,7 @@ async def inspect_links(request: web.Request) -> web.Response:
                 "platform_name": platform_name(link.platform),
                 "url": link.original_url,
                 "needs_resolution": link.needs_resolution,
+                "unavailable": ctx.app.parser.adapter_for(link.platform).unavailable_reason(),
                 "duplicate": media_summary(existing, ctx.signer) if existing else None,
                 "in_flight_job": in_flight.id if in_flight else None,
             }
@@ -781,9 +782,19 @@ async def submit_jobs(request: web.Request) -> web.Response:
         raise ApiError(
             400,
             "no_link",
-            "No supported link found. Paste a TikTok, Instagram or X (Twitter) video link.",
+            "No supported link found. Paste a TikTok, Instagram, X (Twitter) or Reddit video link.",
             rejected=rejected[:5],
         )
+    unavailable: list[dict[str, str]] = []
+    for link in list(links):
+        reason = ctx.app.parser.adapter_for(link.platform).unavailable_reason()
+        if reason:
+            links.remove(link)
+            unavailable.append(
+                {"url": link.original_url, "platform": link.platform, "reason": reason}
+            )
+    if not links:
+        raise ApiError(400, "platform_unavailable", unavailable[0]["reason"])
     jobs, skipped = [], []
     for link in links:
         in_flight = await ctx.app.downloads.find_in_flight(link)
@@ -793,7 +804,10 @@ async def submit_jobs(request: web.Request) -> web.Response:
         job = await ctx.app.downloads.submit(link, None, force=body.force)
         ctx.app.downloads.start(job.id)
         jobs.append(job_dict(job, ctx.progress))
-    return json_response({"jobs": jobs, "skipped": skipped, "rejected": rejected[:5]}, 201)
+    return json_response(
+        {"jobs": jobs, "skipped": skipped, "rejected": rejected[:5], "unavailable": unavailable},
+        201,
+    )
 
 
 @routes.get("/api/activity")

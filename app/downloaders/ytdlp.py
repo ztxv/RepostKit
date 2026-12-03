@@ -121,13 +121,20 @@ class YtDlpAdapter(PlatformAdapter):
     """Base for adapters whose extraction is handled by yt-dlp."""
 
     creator_fields: tuple[str, ...] = ("uploader", "channel", "uploader_id")
+    # When set, yt-dlp may only use these extractors (``--use-extractors``). This stops a
+    # post that merely *links* elsewhere from being fetched by the generic extractor.
+    extractors: tuple[str, ...] = ()
 
     def __init__(self, command: list[str] | None = None) -> None:
         # The command prefix is injectable so tests can substitute a fake yt-dlp.
         self.command = command or [sys.executable, "-m", "yt_dlp"]
 
+    @staticmethod
+    def can_merge(request: DownloadRequest) -> bool:
+        return bool(request.ffmpeg_path) or shutil.which("ffmpeg") is not None
+
     def build_args(self, request: DownloadRequest) -> list[str]:
-        can_merge = bool(request.ffmpeg_path) or shutil.which("ffmpeg") is not None
+        can_merge = self.can_merge(request)
         outtmpl = str(request.workdir / f"{OUTPUT_STEM}.%(ext)s")
         args = [
             *self.command,
@@ -164,6 +171,8 @@ class YtDlpAdapter(PlatformAdapter):
             args += ["--ffmpeg-location", request.ffmpeg_path]
         if request.cookies_file:
             args += ["--cookies", str(request.cookies_file)]
+        if self.extractors:
+            args += ["--use-extractors", ",".join(self.extractors)]
         args += ["--", request.url]
         return args
 

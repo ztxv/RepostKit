@@ -29,7 +29,7 @@ from app.bot.miniapp import open_button
 from app.context import AppContext
 from app.database.models import ACTIVE_JOB_STATUSES, CaptionPreset, HashtagGroup, Job, JobStatus
 from app.database.repositories import ACTIVE_LIBRARY_STATUSES
-from app.downloaders import PLATFORM_NAMES, platform_name
+from app.downloaders import PLATFORM_NAMES, creator_handle, platform_name
 from app.services.captions import CaptionContext, render_template
 from app.services.diagnostics import ICONS
 from app.services.settings import (
@@ -226,7 +226,7 @@ async def library(app: AppContext, f: Lib) -> Screen:
         lines.append(f"<b>{n}.</b> {short_line(item)}")
     kb = InlineKeyboardBuilder()
     for n, item in enumerate(items, start=page * PAGE_SIZE + 1):
-        creator = f"@{item.creator}" if item.creator else platform_name(item.platform)
+        creator = creator_handle(item.platform, item.creator) or platform_name(item.platform)
         kb.button(
             text=f"{n}. {truncate(creator, 18)}",
             callback_data=Act(a="view", id=item.id, c=CTX_LIBRARY).pack(),
@@ -279,7 +279,7 @@ async def queue(app: AppContext, page: int = 0) -> Screen:
     kb = InlineKeyboardBuilder()
     for item in items:
         when = f"⏰ {fmt_local(item.scheduled, tz)}" if item.scheduled_at else "no time set"
-        who = "@" + item.creator if item.creator else platform_name(item.platform)
+        who = creator_handle(item.platform, item.creator) or platform_name(item.platform)
         lines.append(f"<b>#{item.queue_position}</b> {esc(who)} · {when}")
         kb.button(
             text=f"#{item.queue_position} {truncate(who, 20)}",
@@ -306,7 +306,7 @@ async def history(app: AppContext, page: int = 0) -> Screen:
         lines.append("<i>Nothing marked as published yet.</i>")
     for item in items:
         when = fmt_local(from_iso(item.published_at), tz) if item.published_at else "—"
-        who = "@" + item.creator if item.creator else platform_name(item.platform)
+        who = creator_handle(item.platform, item.creator) or platform_name(item.platform)
         lines.append(f"📤 {esc(who)} · {when}")
         kb.button(
             text=f"📤 {truncate(who, 20)}",

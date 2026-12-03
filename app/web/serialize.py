@@ -11,7 +11,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from app.database.models import Event, Job, MediaItem, MediaStatus, Publication
-from app.downloaders import PLATFORM_NAMES, platform_name
+from app.downloaders import PLATFORM_NAMES, creator_handle, platform_name
 from app.services.actions import available_actions
 from app.services.media import PLAYABLE_AUDIO_CODECS, PLAYABLE_CONTAINERS
 from app.services.progress import ProgressTracker
@@ -66,6 +66,9 @@ def media_summary(item: MediaItem, signer: MediaSigner) -> dict[str, Any]:
         "platform": item.platform,
         "platform_name": platform_name(item.platform),
         "creator": clean_text(item.creator, 80) or None,
+        # Display form: "@name", or "u/name" on Reddit (V2.2).
+        "creator_handle": creator_handle(item.platform, clean_text(item.creator, 80) or None),
+        "community": clean_text(item.community, 40) or None,
         "caption": clean_text(item.caption, 280),
         "status": item.status,
         "status_label": STATUS_LABELS.get(item.status, item.status),
@@ -199,5 +202,14 @@ def event_dict(ev: Event) -> dict[str, Any]:
     }
 
 
-def platforms() -> list[dict[str, str]]:
-    return [{"key": k, "name": v} for k, v in PLATFORM_NAMES.items()]
+def platforms(parser: Any = None) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for key, name in PLATFORM_NAMES.items():
+        reason = None
+        if parser is not None:
+            try:
+                reason = parser.adapter_for(key).unavailable_reason()
+            except KeyError:
+                reason = None
+        out.append({"key": key, "name": name, "available": reason is None, "note": reason})
+    return out

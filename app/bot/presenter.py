@@ -44,6 +44,7 @@ from app.bot.miniapp import add_open_row, miniapp_mode
 from app.bot.publishing_views import progress_text, result_view
 from app.context import AppContext
 from app.database.models import Job, MediaItem, MediaStatus, Publication, PublicationStatus
+from app.downloaders import creator_handle
 from app.services.queue import DeliveryError
 from app.services.settings import NOTIFY, OFF
 from app.services.storage import StorageError
@@ -368,7 +369,8 @@ class Presenter:
                 )
             return VideoDelivery(DELIVERY_MISSING, "Original file missing")
         size = original.stat().st_size
-        label = f"{source_label(item)} · {esc('@' + item.creator) if item.creator else ''}"
+        handle = creator_handle(item.platform, item.creator)
+        label = f"{source_label(item)} · {esc(handle) if handle else ''}"
 
         if size <= self.app.upload_limit:
             caption = f"📥 <b>Original</b> · {label} · {fmt_size(size)}"

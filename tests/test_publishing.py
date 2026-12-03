@@ -510,14 +510,49 @@ async def test_v1_database_migrates_without_data_loss(tmp_path):
     await conn.close()
 
     db = await Database.open(path)
-    assert await db.scalar("PRAGMA user_version") == SCHEMA_VERSION == 2
+    assert await db.scalar("PRAGMA user_version") == SCHEMA_VERSION == 3
     repos = Repositories(db)
     item = await repos.media.require(1)
-    assert item.caption == "keep me" and item.media_count is None
+    assert item.caption == "keep me" and item.media_count is None and item.community is None
     assert (await repos.settings.all())["retention_days"] == 30  # preference untouched
     assert await repos.publications.count_by_status(["PUBLISHED"]) == 0
     assert await repos.messages.counts() == {}
     await db.close()
+
+
+async def test_v2_database_upgrades_to_v22_keeping_media_settings_and_queue(tmp_path):
+    """V2.2 only adds a nullable column: existing videos, IDs, queue and settings survive."""
+    import aiosqlite
+
+    path = tmp_path / "v2.db"
+    conn = await aiosqlite.connect(str(path))
+    await conn.executescript(
+        f"BEGIN;\n{MIGRATIONS[0]}\n{MIGRATIONS[1]}\nPRAGMA user_version = 2;\nCOMMIT;"
+    )
+    for i, (platform, status, pos) in enumerate(
+        [("tiktok", "QUEUED", 1), ("instagram", "APPROVED", None), ("x", "QUEUED", 2)], start=1
+    ):
+        await conn.execute(
+            "INSERT INTO media_items (id, platform, source_id, original_url, canonical_url, "
+            "caption, status, queue_position, created_at, updated_at) "
+            "VALUES (?,?,?,?,?,?,?,?,'t','t')",
+            (i * 10, platform, f"s{i}", f"u{i}", f"c{i}", f"cap {i}", status, pos),
+        )
+    await conn.execute("INSERT INTO settings (key, value) VALUES ('interface_mode', '\"miniapp\"')")
+    await conn.commit()
+    await conn.close()
+
+    db = await Database.open(path)
+    try:
+        assert await db.scalar("PRAGMA user_version") == SCHEMA_VERSION
+        repos = Repositories(db)
+        items = [await repos.media.require(i) for i in (10, 20, 30)]  # IDs unchanged
+        assert [i.platform for i in items] == ["tiktok", "instagram", "x"]
+        assert [i.queue_position for i in items] == [1, None, 2]
+        assert all(i.community is None for i in items)
+        assert (await repos.settings.all())["interface_mode"] == "miniapp"
+    finally:
+        await db.close()
 
 
 # ---- API client & credential safety ------------------------------------------------------

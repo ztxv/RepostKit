@@ -33,7 +33,7 @@ from app.database.models import (
     Publication,
     PublicationStatus,
 )
-from app.downloaders import PLATFORM_EMOJI, platform_name
+from app.downloaders import PLATFORM_EMOJI, creator_handle, platform_name
 from app.services.captions import VARIABLES
 from app.utils.text import (
     esc,
@@ -77,7 +77,7 @@ def source_label(item: MediaItem) -> str:
 
 
 def creator_label(item: MediaItem) -> str:
-    return f"@{item.creator}" if item.creator else "unknown"
+    return creator_handle(item.platform, item.creator) or "unknown"
 
 
 def status_line(item: MediaItem, pub: Publication | None = None) -> str:

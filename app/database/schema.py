@@ -157,6 +157,11 @@ MIGRATIONS: list[str] = [
     CREATE INDEX idx_chat_messages_due ON chat_messages(deleted_at, delete_at);
     CREATE INDEX idx_chat_messages_sent ON chat_messages(deleted_at, sent_at);
     """,
+    # 3 — V2.2: the community a video was posted in (e.g. "r/videos" on Reddit).
+    # Additive only: existing rows keep NULL, nothing is rewritten.
+    """
+    ALTER TABLE media_items ADD COLUMN community TEXT;
+    """,
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)
