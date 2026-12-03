@@ -8,6 +8,7 @@ import {
   Monitor,
   Moon,
   Palette,
+  Send,
   Smartphone,
   Sparkles,
   Stethoscope,
@@ -69,7 +70,7 @@ export function useSettingCells() {
 }
 
 export function SettingsScreen({ boot, enter }: { boot: Bootstrap; enter?: string }) {
-  const { s, set, values, label } = useSettingCells();
+  const { s, set, values, label, choice } = useSettingCells();
   const nav = useNav();
   const dash = useDashboard();
   const openInterface = () => nav.openSheet((close) => <InterfaceSheet close={close} current={(values.interface_mode as string) ?? boot.settings.interface_mode} onPick={(v) => set({ interface_mode: v })} />);
@@ -122,6 +123,7 @@ export function SettingsScreen({ boot, enter }: { boot: Bootstrap; enter?: strin
           </Group>
 
           <Group label="Telegram">
+            {boot.features.telegram_delivery && choice("video_save_method", "Save Video button", { icon: Send, tone: "amber", sub: "Telegram chat avoids the iPhone Files app" })}
             <Cell icon={Bell} tone="amber" title="Notifications" sub="What the bot tells you, and how" chevron onClick={() => nav.push({ name: "notifications" })} />
             <Cell icon={MessageSquare} tone="amber" title="Chat tidiness" sub="Auto-delete bot messages" chevron onClick={() => nav.push({ name: "chat" })} />
           </Group>

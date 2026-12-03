@@ -115,6 +115,8 @@ export interface UiSettings {
   reduced_motion: boolean;
   library_view: "grid" | "list";
   timezone: string;
+  /** What the Mini App's "Save Video" button does (V2.2). */
+  video_save_method: "telegram" | "file";
 }
 
 export interface Bootstrap {
@@ -190,6 +192,7 @@ export interface SettingsData {
     interface_mode: Option<string>[];
     theme: Option<string>[];
     library_view: Option<string>[];
+    video_save_method: Option<string>[];
     timezone: string[];
     notifications: { key: string; label: string; modes: Option<string>[] }[];
   };
@@ -292,4 +295,14 @@ export interface InspectedLink {
   needs_resolution: boolean;
   duplicate: MediaSummary | null;
   in_flight_job: number | null;
+}
+
+/** State of a native Telegram delivery started from the Mini App ("Save Video"). */
+export interface Delivery {
+  media_id: number;
+  status: "idle" | "sending" | "sent" | "failed";
+  message?: string;
+  outcome?: "original" | "preview" | "too_large" | "missing" | "deleted" | "error" | null;
+  as_video?: boolean | null;
+  repeat?: boolean;
 }

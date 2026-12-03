@@ -25,14 +25,15 @@ import { useState } from "react";
 import { useCaptionEditor } from "../components/caption";
 import { VideoPlayer } from "../components/media";
 import { PublicationCard, usePublishSheet } from "../components/publish";
+import { downloadVideoFile, SaveVideo } from "../components/save";
 import { useSchedule } from "../components/schedule";
 import { useConfirm, useMenu, type MenuItemSpec } from "../components/sheet";
 import { Button, ErrorState, IconButton, LazyImg, PlatformGlyph, Screen, Section, Sk, StatusPill } from "../components/ui";
-import { absolute, errorMessage, post } from "../lib/api";
+import { errorMessage, post } from "../lib/api";
 import { bytes, dateTime, dateTimeShort, duration, hostOf, relative } from "../lib/format";
 import { useNav } from "../lib/nav";
 import { keys, useDetail, useMediaAction } from "../lib/queries";
-import { canDownloadFile, downloadFile, haptic, openExternal } from "../lib/telegram";
+import { haptic, openExternal } from "../lib/telegram";
 import { useToast } from "../lib/toast";
 import type { Action, Bootstrap, MediaDetail as Detail } from "../lib/types";
 
@@ -107,8 +108,9 @@ export function MediaDetail({ id, boot, enter }: { id: number; boot: Bootstrap; 
     );
   };
 
+  // Captions only: videos go through <SaveVideo>, which tracks the background delivery.
   const send = useMutation({
-    mutationFn: (what: "video" | "caption") => post<{ message: string }>(`api/media/${id}/send`, { what }),
+    mutationFn: (what: "caption") => post<{ message: string }>(`api/media/${id}/send`, { what }),
     onSuccess: (r) => toast.success(r.message),
     onError: (e) => toast.error(errorMessage(e)),
   });
@@ -122,16 +124,12 @@ export function MediaDetail({ id, boot, enter }: { id: number; boot: Bootstrap; 
     onError: (e) => toast.error(errorMessage(e)),
   });
 
-  const download = async () => {
-    if (!d?.download_url) return;
-    const name = `repostkit-${d.id}.mp4`;
-    if (canDownloadFile()) {
-      const ok = await downloadFile(absolute(d.download_url), name);
-      if (ok) return;
-    }
-    if (boot.features.telegram_delivery) send.mutate("video");
-    else openExternal(absolute(d.download_url));
-  };
+  const saveMethod = boot.settings.video_save_method ?? "telegram";
+  const sendVideo = useMutation({
+    mutationFn: () => post<{ status: string; message: string }>(`api/media/${id}/send`, { what: "video", again: true }),
+    onSuccess: (r) => (r.status === "failed" ? toast.error(r.message) : toast.success(r.status === "sending" ? "Sending to Telegram…" : r.message)),
+    onError: (e) => toast.error(errorMessage(e)),
+  });
 
   const copyCaption = async () => {
     if (!d?.caption) return;
@@ -146,8 +144,8 @@ export function MediaDetail({ id, boot, enter }: { id: number; boot: Bootstrap; 
 
   const moreItems: MenuItemSpec[] = d
     ? [
-        { label: "Download original", sub: canDownloadFile() ? "Save to this device" : boot.features.telegram_delivery ? "Sent to your Telegram chat" : undefined, icon: Download, onSelect: download, hidden: !d.download_url },
-        { label: "Send video to Telegram", sub: "Delivered by the bot to your chat", icon: Send, onSelect: () => send.mutate("video"), hidden: !boot.features.telegram_delivery || !d.files_available },
+        { label: "Download file", sub: "Save the original as a file on this device", icon: Download, onSelect: () => d.download_url && downloadVideoFile(d.download_url, d.id), hidden: !d.download_url || saveMethod === "file" || !boot.features.telegram_delivery },
+        { label: "Send video to Telegram", sub: "Delivered by the bot to your chat", icon: Send, onSelect: () => sendVideo.mutate(), hidden: !boot.features.telegram_delivery || !d.files_available || saveMethod === "telegram" },
         { label: "Send caption to Telegram", icon: FileText, onSelect: () => send.mutate("caption"), hidden: !boot.features.telegram_delivery || !d.caption },
         { label: "Open original post", sub: hostOf(d.source_url), icon: ExternalLink, onSelect: () => openExternal(d.source_url!), hidden: !d.source_url },
         ...(d.source_id_is_x_post && (d.media_count ?? 0) > 1
@@ -200,6 +198,9 @@ export function MediaDetail({ id, boot, enter }: { id: number; boot: Bootstrap; 
                   </div>
                 </div>
               </div>
+            )}
+            {d.files_available && (
+              <SaveVideo id={d.id} downloadUrl={d.download_url} method={saveMethod} telegram={boot.features.telegram_delivery} />
             )}
             {d.playback?.variant === "preview" && (
               <p className="faint tiny" style={{ margin: "8px var(--gutter) 0" }}>

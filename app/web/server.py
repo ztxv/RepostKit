@@ -38,6 +38,7 @@ from app.services.captions import CaptionError
 from app.services.posters import PosterService
 from app.services.progress import ProgressTracker
 from app.web.auth import MediaSigner, Session, SessionStore
+from app.web.delivery import DeliveryManager
 
 log = logging.getLogger(__name__)
 
@@ -128,6 +129,8 @@ class WebContext:
     api_limiter: RateLimiter = field(default_factory=lambda: RateLimiter(600, 60))
     file_limiter: RateLimiter = field(default_factory=lambda: RateLimiter(1200, 60))
     started_at: float = field(default_factory=time.time)
+    # Mini App "Save Video" deliveries into the owner's Telegram chat (V2.2).
+    deliveries: DeliveryManager = field(default_factory=DeliveryManager)
 
     def __post_init__(self) -> None:
         if self.posters is None:
@@ -347,6 +350,7 @@ class WebServer:
         await site.start()
 
     async def stop(self) -> None:
+        await self.ctx.deliveries.shutdown()
         if self._runner is not None:
             await self._runner.cleanup()
             self._runner = None

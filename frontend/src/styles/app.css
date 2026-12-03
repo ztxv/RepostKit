@@ -645,7 +645,25 @@ p {
   gap: 8px;
 }
 .btn-row > .btn {
-  flex: 1;
+  flex: 1 1 0;
+  min-width: 0;
+}
+.btn-row > .btn > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Very narrow phones (e.g. 320 px): three actions fit side by side without clipping. */
+@media (max-width: 359px) {
+  .btn-row {
+    gap: 6px;
+  }
+  .btn-row > .btn {
+    padding: 0 8px;
+    font-size: 14px;
+  }
+  .btn-row:has(> .btn:nth-child(3)) > .btn > svg {
+    display: none;
+  }
 }
 
 /* spinner */
@@ -2348,4 +2366,53 @@ button.cell:active {
   .qmove {
     display: flex;
   }
+}
+
+/* ---- V2.2: Save Video (native Telegram delivery) ------------------------------------ */
+.save-video {
+  max-width: 460px;
+  margin: 12px auto 0;
+}
+.save-video .btn.is-sent {
+  color: var(--success);
+  background: var(--success-soft);
+}
+.save-video .btn.is-failed {
+  color: var(--error);
+  background: var(--error-soft);
+}
+.save-video .btn span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.save-note {
+  margin: 8px 2px 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-3);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.save-note.error {
+  color: var(--error);
+}
+.save-links {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin-left: 6px;
+}
+.save-links .link-btn,
+.save-alt {
+  font-size: 12.5px;
+  padding: 2px 0;
+}
+.save-alt {
+  display: block;
+  margin: 8px auto 0;
+  font-weight: 600;
+  color: var(--accent-text);
+}
+.save-alt:disabled {
+  opacity: 0.6;
 }
