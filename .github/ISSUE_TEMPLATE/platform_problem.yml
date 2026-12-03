@@ -1,0 +1,43 @@
+name: Platform download problem
+description: Links from TikTok, Instagram, X, Reddit or Threads fail to collect.
+labels: [platform]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Platforms change often. **First run `pip install -U yt-dlp`** (or rebuild the Docker image) and retry. Many failures are fixed upstream within days.
+        Only share links to public content. Never paste cookies.
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options: [TikTok, Instagram, X (Twitter), Reddit, Threads]
+    validations:
+      required: true
+  - type: input
+    id: link
+    attributes:
+      label: Example link (public content only)
+  - type: textarea
+    id: error
+    attributes:
+      label: Error shown by RepostKit
+      description: The message on the failed card, or the Activity screen's technical details.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: ytdlp
+    attributes:
+      label: yt-dlp version
+      description: Shown in /health.
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I updated yt-dlp and retried.
+          required: true
+        - label: I can open the post in a browser while logged out (or I've configured cookies I'm entitled to use).

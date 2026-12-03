@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 300" width="960" height="300" role="img" aria-labelledby="t d">
+  <title id="t">How Save Video works</title>
+  <desc id="d">Tapping Save Video in the Mini App asks the RepostKit server to send the stored video to your private chat with the bot as a native Telegram video. You open the chat, tap the video and use Telegram's own save option, which on iPhone offers Save to Photos.</desc>
+  <style>
+    text{font-family:Inter,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;fill:#ece9f7}
+    .h{font-size:15px;font-weight:700}.s{font-size:12px;fill:#b6b0cc}.n{font-size:12px;font-weight:700;fill:#c9b8ff}
+    .box{fill:#211e2e;stroke:#3b3653;stroke-width:1.5}.acc{fill:#2c2150;stroke:#7c5ce6;stroke-width:1.5}
+    .ln{stroke:#8a83a6;stroke-width:1.6;fill:none;marker-end:url(#a)}
+  </style>
+  <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#8a83a6"/></marker></defs>
+  <rect width="960" height="300" rx="18" fill="#15131d"/>
+  <g>
+    <rect class="acc" x="30" y="60" width="200" height="110" rx="12"/>
+    <text class="n" x="48" y="86">1 · MINI APP</text><text class="h" x="48" y="112">Tap Save Video</text>
+    <text class="s" x="48" y="136">button shows Sending…</text><text class="s" x="48" y="154">then Sent to Telegram</text>
+    <rect class="box" x="270" y="60" width="200" height="110" rx="12"/>
+    <text class="n" x="288" y="86">2 · YOUR SERVER</text><text class="h" x="288" y="112">sendVideo</text>
+    <text class="s" x="288" y="136">to the owner's own chat,</text><text class="s" x="288" y="154">reusing Telegram's file id</text>
+    <rect class="box" x="510" y="60" width="200" height="110" rx="12"/>
+    <text class="n" x="528" y="86">3 · BOT CHAT</text><text class="h" x="528" y="112">Native video</text>
+    <text class="s" x="528" y="136">plays inline, keeps</text><text class="s" x="528" y="154">the stored original</text>
+    <rect class="box" x="750" y="60" width="180" height="110" rx="12"/>
+    <text class="n" x="768" y="86">4 · TELEGRAM</text><text class="h" x="768" y="112">Save option</text>
+    <text class="s" x="768" y="136">iPhone: Save to Photos</text><text class="s" x="768" y="154">Android: Save to Gallery</text>
+    <line class="ln" x1="230" y1="115" x2="266" y2="115"/><line class="ln" x1="470" y1="115" x2="506" y2="115"/><line class="ln" x1="710" y1="115" x2="746" y2="115"/>
+  </g>
+  <text class="s" x="30" y="215">Too large for Telegram? A labelled preview is sent instead and the original stays on disk.</text>
+  <text class="s" x="30" y="237">Format that can't play inline? It is sent as a file. The final save is always your tap: bots can't write to your photo library.</text>
+  <text class="s" x="30" y="259">Download File (the browser/Files route) is still available from the ⋯ menu or as the default in Settings.</text>
+</svg>

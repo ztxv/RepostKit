@@ -201,3 +201,22 @@ async def test_bot_explains_threads_links_without_creating_a_job(bot_env) -> Non
     assert bot_env.started == []
     last = texts(bot_env.session)[-1]
     assert "Threads link recognised" in last and "collected yet" in last
+
+
+async def test_bot_card_shows_reddit_handle_and_subreddit(env: Env) -> None:
+    from zoneinfo import ZoneInfo
+
+    from app.bot.cards import card_text
+
+    item = await env.make_media(
+        platform="reddit",
+        source_id="6rrwyj",
+        canonical_url="https://www.reddit.com/comments/6rrwyj/",
+        creator="Antw87",
+        community="r/videos",
+    )
+    text = card_text(item, tz=ZoneInfo("UTC"), upload_limit=50 * 1024 * 1024)
+    assert "u/Antw87" in text
+    assert "<b>Community:</b> r/videos" in text
+    tiktok = card_text(await env.make_media(), tz=ZoneInfo("UTC"), upload_limit=50 * 1024 * 1024)
+    assert "Community" not in tiktok

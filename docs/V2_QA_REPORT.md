@@ -5,7 +5,7 @@
 simulated by the dev server's mock bridge, which sends **genuinely signed** launch data, so
 the real server-side verification ran. Real Telegram clients were **not** tested.
 
-Sample screenshots are in [`docs/screenshots/`](screenshots/).
+Sample screenshots are in [`docs/assets/screenshots/v2.0/`](assets/screenshots/v2.0/).
 
 ## Coverage
 

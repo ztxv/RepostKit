@@ -122,6 +122,8 @@ def card_text(
     lines.append("")
     lines.append(f"<b>Source:</b> {source_label(item)}")
     lines.append(f"<b>Creator:</b> {esc(creator_label(item))}")
+    if item.community:  # e.g. the subreddit (V2.2)
+        lines.append(f"<b>Community:</b> {esc(item.community)}")
     lines.append(
         f"<b>Duration:</b> {fmt_duration(item.duration)} · "
         f"<b>Resolution:</b> {fmt_resolution(item.width, item.height)}"
