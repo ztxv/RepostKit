@@ -56,7 +56,7 @@ Telegram chat, though, can be saved to Photos in two taps, and Telegram handles 
 gallery permission itself.
 
 <p align="center">
-  <img src="assets/screenshots/detail-reddit.png" width="230" alt="Video screen with the Save Video button">
+  <img src="assets/screenshots/save-video.png" width="230" alt="Video screen with the Save Video button">
   &nbsp;
   <img src="assets/screenshots/save-video-sending.png" width="230" alt="Save Video while sending">
   &nbsp;

@@ -21,10 +21,10 @@ A self-hosted Telegram bot and Mini App for people who repost short videos. Shar
 </div>
 
 <p align="center">
-  <img src="docs/assets/screenshots/hero.png" width="860" alt="The RepostKit Mini App: Home with counts and a live download, the Library grid, and a Reddit video after Save Video sent it to Telegram">
+  <img src="docs/assets/screenshots/hero.png" width="860" alt="The RepostKit Mini App in three looks: the Home dashboard in Obsidian Dark, the Library grid in Glacier Light, and a video after Save Video sent it to Telegram in Studio Dark">
 </p>
 
-<p align="center"><sub>Screenshots of the Mini App running on the development server's demo data. The videos are generated test patterns.</sub></p>
+<p align="center"><sub>Screenshots of the Mini App running on the development server's demo data with a simulated Instagram account. The videos are generated test patterns and the creators are made up.</sub></p>
 
 ---
 
@@ -111,13 +111,36 @@ to match, uses the native back button and haptics, and works from 320 px phones 
 where a collapsible sidebar replaces the tab bar.
 
 <p align="center">
-  <img src="docs/assets/screenshots/library.png" width="200" alt="Library grid with status chips">
+  <img src="docs/assets/screenshots/add-video.png" width="200" alt="Add video in Obsidian Light, detecting TikTok, X and Threads links from one message, with Threads explained">
   &nbsp;
-  <img src="docs/assets/screenshots/add-video.png" width="200" alt="Add video detecting TikTok, Reddit and Threads links, with Threads explained">
+  <img src="docs/assets/screenshots/queue.png" width="200" alt="The queue's schedule view in Glacier Dark, with reminders and an automatic publication grouped by day">
   &nbsp;
-  <img src="docs/assets/screenshots/queue.png" width="200" alt="Posting queue">
+  <img src="docs/assets/screenshots/appearance.png" width="200" alt="Settings, Appearance in Studio Light: the three collections, colour mode and Reduce motion">
   &nbsp;
-  <img src="docs/assets/screenshots/settings-light.png" width="200" alt="Settings in the light theme, with the Save Video button preference">
+  <img src="docs/assets/screenshots/activity.png" width="200" alt="Activity in Obsidian Dark: a download in progress and a failure that needs attention">
+</p>
+
+### Three looks, light and dark
+
+Pick a collection in **Settings → Appearance**. Each one comes in Light, Dark and System,
+which follows Telegram. Your choice syncs across devices, loads with no flash and never
+touches publishing or schedules. Every text colour meets WCAG AA contrast.
+
+<p align="center">
+  <img src="docs/assets/screenshots/themes.png" width="860" alt="The Home dashboard in all six appearances: Obsidian, Glacier and Studio, each in light and dark">
+</p>
+
+| Collection | Character |
+|---|---|
+| **Obsidian** *(default)* | Industrial minimalism. Near-black, hairline rules, monospace labels, a violet accent. |
+| **Glacier** | Soft futurism. Cool blue-grey layers, frosted bars, generous rounding. |
+| **Studio** | Editorial minimalism. Warm paper tones, ruled metrics, serif headings. |
+
+On a computer the Mini App becomes a dashboard with a sidebar that collapses to an icon
+rail:
+
+<p align="center">
+  <img src="docs/assets/screenshots/desktop-home.png" width="860" alt="The desktop dashboard in Glacier Light: sidebar, metrics, Up next with a countdown, the weekly timeline, publishing mode and downloads">
 </p>
 
 | Screen | What it does |
@@ -126,8 +149,8 @@ where a collapsible sidebar replaces the tab bar.
 | **Add video** | Paste a link or a message. Platforms are detected as you type, and duplicates and unsupported links are flagged before you submit. |
 | **Library** | Grid or list, search, status chips, platform filter, multi-select bulk actions. |
 | **Video** | Playback, **Save Video**, status actions, caption editor, source link, Instagram publishing. |
-| **Queue** | Drag-and-drop ordering and reminder scheduling. |
-| **Activity** | Downloads in progress, failures with retry, and history. |
+| **Queue** | Drag-and-drop ordering, reminders and automatic publications, clearly labelled, plus a schedule view grouped by day. |
+| **Activity** | Downloads in progress, failures with retry, and history grouped by day. |
 | **Settings** | Appearance (theme collection and mode, with preview), every preference, the captions manager, storage, accounts and diagnostics. |
 
 Telegram only opens Mini Apps over HTTPS, so you need a public address that you control,
