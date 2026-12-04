@@ -2,7 +2,73 @@
 
 All notable changes to RepostKit. Versions follow [semantic versioning](https://semver.org/).
 
-## [2.2.0] — Unreleased
+## [2.3.0] — Unreleased
+
+**Stability & Quality of Life.** A focused update: correct local times, tidier Activity,
+honest previews, and Reddit downloading intentionally switched off. TikTok, Instagram
+and X (Twitter) collection and the Instagram publishing workflow are unchanged.
+
+### Added
+- **Timezone picker with device detection.** *Settings → Content & schedule → Timezone*
+  lists zones by city with their current offset (for example *New York · GMT-5*). When
+  the device's zone differs from the configured one, a one-tap **Use this device's
+  timezone** appears. Any valid IANA zone can be stored. It is saved on the server, so
+  the Classic bot and the Mini App show the same times.
+- **Activity management.** Dismiss a failed or duplicate download with its ✕, mark every
+  failure as read with **Dismiss all**, remove single history entries, and **Clear
+  history**. Bulk actions ask for confirmation first. The Activity badge updates
+  immediately. Clearing hides old entries without deleting them, and never touches
+  videos, captions, favourites, the queue, publications or downloads in progress. The
+  Classic activity log follows the same cleared state.
+- API: `POST /api/activity/dismiss-all`, `POST /api/activity/clear`,
+  `DELETE /api/events/{id}` (all session-protected).
+- Tests: 27 new Python tests (time zones and daylight saving time, midnight
+  boundaries, countdowns, unsupported Reddit submissions, activity dismissal and badges,
+  preview sizing with real FFmpeg), 13 frontend unit tests run with Node's built-in test
+  runner (`npm test`, no new dependencies, also in CI), and 3 Playwright tests. The
+  Reddit tests were updated for the new behaviour, and the dormant extractor keeps its
+  offline coverage.
+
+### Changed
+- **Compatibility previews are sized from the source.** When an original has to be
+  converted for playback (for example HEVC or VP9 to H.264), the preview's bitrate is now
+  capped at about twice the source's (with a 600 kbps floor), instead of always using
+  the 720p cap. On the clip that prompted this, a 285 KB HEVC original, the preview went
+  from 2.9 MB to 0.7 MB, still H.264/AAC at 720p. High-bitrate sources and Telegram's
+  size limit are handled exactly as before. Compatible originals still play directly.
+- Previews are labelled accurately. "Smaller preview" is used only when the preview is
+  smaller. Otherwise the Mini App and the Classic card say it is an H.264 copy made for
+  compatibility and name the original's codec.
+- The custom reminder picker is pre-filled in the configured timezone, which is also how
+  the server reads it.
+- Supported-platform hints in the bot, the Mini App and the API now list TikTok,
+  Instagram and X (Twitter).
+
+### Fixed
+- **Absolute times showed in UTC** (for example 9:38 PM on Dec 3 appeared as 2:38 AM on
+  Dec 4). Storage and formatting were correct, but the effective zone was UTC (from
+  `TZ` in `.env`), and the Mini App's timezone picker couldn't change it: it received
+  the zone list as plain strings and rendered empty rows. Times are still stored in UTC
+  and converted exactly once, with an IANA zone, so standard and daylight time apply
+  automatically. Relative countdowns were already correct and are unchanged.
+- `test_token_expiry_warnings` failed every evening west of UTC, because it compared a
+  local date with the service's UTC date.
+
+### Deprecated
+- **Reddit downloading is intentionally disabled.** Extraction was unreliable, because
+  Reddit refuses logged-out access from many networks, and Reddit saw little practical
+  use. Reddit links are still recognised, like Threads links, and answered with "Video
+  downloading from Reddit is not currently supported by RepostKit." No yt-dlp or FFmpeg
+  process runs, no job is created, nothing is retried, and nothing counts as a failure.
+  Reddit videos already in the library are unaffected. This is a deliberate product
+  decision, not a regression. The adapter and its offline tests are kept, and
+  `DOWNLOADS_ENABLED` in `app/downloaders/reddit.py` restores support.
+
+### Database
+- No migration. The *Clear history* cutoff (`activity_cleared_at`) is stored in the
+  existing settings table, and 2.2 databases open unchanged.
+
+## [2.2.0] — 2026-12-03
 
 ### Added
 - **Save Video sends to Telegram.** In the Mini App, **Save Video** now sends the stored

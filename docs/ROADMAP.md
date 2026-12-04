@@ -25,7 +25,7 @@ management, Docker deployment. Manual publishing only.
 - Server-verified Telegram sign-in, signed media URLs, and local-only dev server and
   end-to-end tests. See [MINI_APP.md](MINI_APP.md).
 
-## V2.2 (this release)
+## V2.2
 
 - **Save Video sends to your Telegram chat**, so iPhone users can save to Photos from
   Telegram instead of ending up in the Files app. **Download File** remains, and a
@@ -37,6 +37,14 @@ management, Docker deployment. Manual publishing only.
 - Platform consistency across both interfaces; contributor docs, security policy and
   issue templates.
 
+## V2.3 — Stability & Quality of Life (this release)
+
+- Times shown in your local timezone, with a timezone picker that can use the device's
+  zone. Daylight saving time is handled automatically.
+- Activity management: dismiss one or all failures, remove history entries, clear history.
+- Compatibility previews sized from the source and labelled accurately.
+- Reddit downloading intentionally disabled (links still recognised, like Threads).
+
 ## Possible next steps
 
 - **Unattended publishing at the scheduled time** — only as an explicitly enabled
@@ -45,7 +53,7 @@ management, Docker deployment. Manual publishing only.
 - Optional in-app token refresh for Instagram Login tokens.
 - Cover image / thumbnail offset and collaborators for Reels.
 - Additional adapters: YouTube Shorts; Threads once yt-dlp supports it (no code change
-  expected).
+  expected); Reddit again if extraction becomes dependable (one constant).
 - CSV export.
 - Mini App: push updates (Server-Sent Events) instead of polling, persistent sessions,
   upload progress for publishing, and swipe gestures in review.

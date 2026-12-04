@@ -59,6 +59,8 @@ Telegram, or both: they share the same data.
   status, sort by date, and browse as a grid or a list.
 - **Posting queue.** Drag to reorder and plan times. Reminders arrive with the video and
   caption ready, survive restarts and are never sent twice. Nothing posts on its own.
+  Times are shown in your timezone (pick one, or use your phone's, in Settings), with
+  daylight saving time handled automatically.
 - **Captions.** Presets with `{creator}`, `{platform}`, `{source_url}`,
   `{original_caption}` and `{community}`, reusable hashtag groups, a default or random
   preset, per-video edits and one-tap copy.
@@ -68,7 +70,8 @@ Telegram, or both: they share the same data.
   official Graph API, after a confirmation that shows the final caption and account.
   Duplicate-safe and restart-safe.
 - **Failure recovery.** Failed jobs keep their link and a plain-language reason. Transient
-  errors retry on their own. Interrupted jobs resume after a restart.
+  errors retry on their own. Interrupted jobs resume after a restart. Dismiss failures
+  one by one or all at once, and clear old activity, without touching your videos.
 - **Diagnostics.** `/health` checks Telegram, the database, storage, FFmpeg, yt-dlp and
   each platform. One tap exports a redacted report you can share safely.
 - **Owner only.** Only the Telegram user IDs you list can use it, in the chat and in the
@@ -321,12 +324,13 @@ pytest                  # offline: mocked yt-dlp and Telegram, real FFmpeg when 
 pytest -m live -v       # optional real downloads, see docs/PLATFORMS.md
 
 cd frontend && npm ci
+npm test                # unit tests (Node's built-in runner)
 npm run build           # type-check and build into app/web/static (committed)
 npm run test:e2e        # Playwright against a seeded dev server, 320 px to 1280 px
 ```
 
-CI runs lint, the test suite on Python 3.12–3.14, a Docker build and the frontend build
-and end-to-end tests. See [CONTRIBUTING.md](CONTRIBUTING.md).
+CI runs lint, the test suite on Python 3.12–3.14, a Docker build and the frontend unit
+tests, build and end-to-end tests. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
