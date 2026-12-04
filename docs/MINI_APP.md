@@ -5,6 +5,7 @@ Telegram and works on the same library, queue, settings and downloads as the cla
 It is optional. With the Mini App disabled (the default), RepostKit behaves exactly like V1.
 
 - [What you get](#what-you-get)
+- [Saving videos to your phone](#saving-videos-to-your-phone) (V2.2)
 - [How it works](#how-it-works)
 - [Setup](#setup)
   - [1. Enable the web server](#1-enable-the-web-server)
@@ -25,7 +26,7 @@ It is optional. With the Mini App disabled (the default), RepostKit behaves exac
 | **Home** | Real counts (to review, approved, queued, published), active downloads with real progress, the next queued video, recent videos, failed downloads and system status. A guided start when the library is empty. |
 | **Add video** | Paste a link or a whole message. The platform is detected as you type, and duplicates and links that are already downloading are flagged. Collection runs in the background and survives closing the app. |
 | **Library** | Grid or list (remembered), search by creator, caption or `#id`, status chips with counts, platform filter, newest/oldest first, incremental loading. Long-press or **Select** for bulk approve, queue, reject or discard (confirmation required). |
-| **Video** | Native playback of the original, or of the lighter preview when the original can't play in a WebView (clearly labelled). Status actions, caption editor with presets, hashtags and the original caption, copy, download, send to Telegram, open the source, scheduling, and Instagram publishing when it is configured. |
+| **Video** | Native playback of the original, or of the lighter preview when the original can't play in a WebView (clearly labelled). **Save Video** (sent to your Telegram chat, see below), status actions, caption editor with presets, hashtags and the original caption, copy, **Download File**, open the source, scheduling, and Instagram publishing when it is configured. |
 | **Queue** | Drag-and-drop or up/down/top/end reordering (saved on the server, rolled back if it fails), reminder scheduling in your timezone, and an upcoming-by-day view. Nothing is ever posted automatically. |
 | **Activity** | Downloads in progress, failures with a plain-language reason, retry, "download anyway" for duplicates, technical details behind a disclosure, and the event history. |
 | **Settings** | Appearance (theme, reduced motion, interface mode), downloads, captions and hashtags (with live preview), content and timezone, notifications, chat tidiness, storage and retention, accounts, and diagnostics. Every option maps to a setting the bot also uses. |
@@ -33,6 +34,56 @@ It is optional. With the Mini App disabled (the default), RepostKit behaves exac
 The design follows Telegram's light/dark scheme unless you pick one, respects safe areas,
 uses Telegram's native back button and haptics, and works from 320 px phones up to desktop
 (where a side rail replaces the tab bar).
+
+## Saving videos to your phone
+
+<p align="center"><img src="assets/diagrams/save-video-flow.svg" width="860" alt="Tap Save Video, RepostKit sends the video to your bot chat as a native Telegram video, then use Telegram's save option"></p>
+
+**Save Video**, under the player, sends the stored video to your private chat with the
+bot as a normal Telegram video. Open the chat, tap the video, and use Telegram's own save
+option: **Save to Photos** on iPhone, **Save to Gallery** on Android.
+
+Why it works this way: a Mini App is a web page. When it downloads a file (Telegram's
+`downloadFile`, or any browser download), iOS saves it to the **Files** app. No web page,
+Mini App or bot can write straight into the Photos library. A video that arrives in a
+Telegram chat, though, can be saved to Photos in two taps, and Telegram handles the
+gallery permission itself.
+
+<p align="center">
+  <img src="assets/screenshots/detail-reddit.png" width="230" alt="Video screen with the Save Video button">
+  &nbsp;
+  <img src="assets/screenshots/save-video-sending.png" width="230" alt="Save Video while sending">
+  &nbsp;
+  <img src="assets/screenshots/save-video-sent.png" width="230" alt="Save Video after sending: Sent to Telegram, with Send again and Close app">
+</p>
+<p align="center"><sub>Demo data from the development server, where delivery is simulated.</sub></p>
+
+What the button does:
+
+- **Sending…** → **Sent to Telegram**, with a short note on where to find the video and
+  links to **Send again** or **Close app**. Closing the app while it sends is fine: the
+  upload continues on the server, and reopening the video shows the result.
+- **Repeated taps don't send copies.** A tap while it's sending joins the same upload, and
+  a tap right after it was sent just reminds you it's in the chat. **Send again** is
+  always deliberate.
+- **Reuses Telegram's copy.** If Telegram already has the file (from the collection card
+  or an earlier send), it's re-sent instantly without uploading again.
+- **Original quality.** The stored original is sent when Telegram can play it inline. A
+  format that can't play inline is sent as a file instead (and the note says so). A video
+  larger than Telegram's upload limit (50 MB on the standard Bot API) is sent as the
+  labelled compressed preview, and the original stays on disk.
+- **Failures are explained.** "Delivery failed — Retry" appears with a plain reason. The
+  error details stay in your logs.
+- It always goes to the owner who tapped it, never to another chat. Uploads are limited
+  to 12 a minute and 2 at a time.
+
+**Download File** is still there: in the **⋯** menu, or as the main button if you set
+**Settings → Telegram → Save Video button** to **Download file**. It uses Telegram's
+download sheet where the client supports it (Bot API 8.0+), and otherwise opens the signed
+file link in the browser. On iPhone that ends up in Files, which suits some workflows.
+
+The classic bot's **📥 Save Video** button uses the same delivery code, so both interfaces
+behave the same.
 
 ## How it works
 
@@ -202,6 +253,8 @@ owner IDs in `TELEGRAM_OWNER_ID`:
   Origin check on every write (with JSON-only bodies, CSRF is not possible), 64 KB request
   limits, rate limits on sign-in, API and file requests, and generic error messages (the
   details stay in your logs, with secrets redacted).
+- **Save Video** sends only to the signed-in owner's own chat (the destination isn't a
+  parameter), refuses discarded or missing files, and is rate-limited.
 - **The bot token never reaches the browser.**
 - The local server binds to `127.0.0.1` by default, and RepostKit never exposes itself.
 
@@ -237,6 +290,8 @@ The dev server's mock Telegram bridge accepts query parameters for testing:
 | No Mini App button in the bot | Set `MINI_APP_ENABLED=true` **and** `MINI_APP_PUBLIC_URL`, then restart. `python -m app check` shows the state. |
 | "Open RepostKit in Telegram" | You opened the address in a normal browser. Open it from the bot instead. |
 | "This RepostKit is private" | The Telegram account isn't in `TELEGRAM_OWNER_ID`. |
+| Save Video put the file in the iPhone Files app | You're on **Download file** mode, or an older version. Set **Settings → Telegram → Save Video button** to **Telegram chat**. |
+| "Delivery failed — Retry" | Telegram refused the upload. Retry; if it persists, send `/start` to the bot (it can't message you if you stopped it) and check `/health`. |
 | "Couldn't sign you in" | Usually a stale launch: close the Mini App and open it again. Check that the bot token in `.env` is the token of the bot you opened the app from. |
 | "Can't reach RepostKit" / blank page | The tunnel or proxy is down, or points to the wrong port. Open `MINI_APP_PUBLIC_URL/api/health` in a browser: it should show `{"ok": true}`. |
 | "Cross-origin requests are not allowed" | `MINI_APP_PUBLIC_URL` doesn't match the address the app was opened from (for example, an old quick-tunnel address). Update it and restart. |

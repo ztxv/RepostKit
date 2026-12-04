@@ -26,6 +26,10 @@ export interface MediaSummary {
   platform: string;
   platform_name: string;
   creator: string | null;
+  /** "@name", or "u/name" on Reddit. */
+  creator_handle: string | null;
+  /** Where it was posted, e.g. "r/videos" (Reddit). */
+  community: string | null;
   caption: string;
   status: Status;
   status_label: string;
@@ -115,13 +119,15 @@ export interface UiSettings {
   reduced_motion: boolean;
   library_view: "grid" | "list";
   timezone: string;
+  /** What the Mini App's "Save Video" button does (V2.2). */
+  video_save_method: "telegram" | "file";
 }
 
 export interface Bootstrap {
   app: { name: string; tagline: string; version: string };
   user: { id: number; first_name: string };
   settings: UiSettings;
-  platforms: { key: string; name: string }[];
+  platforms: { key: string; name: string; available: boolean; note: string | null }[];
   bot_username: string | null;
   instagram: { configured: boolean };
   features: { telegram_delivery: boolean; ffmpeg: boolean };
@@ -190,6 +196,7 @@ export interface SettingsData {
     interface_mode: Option<string>[];
     theme: Option<string>[];
     library_view: Option<string>[];
+    video_save_method: Option<string>[];
     timezone: string[];
     notifications: { key: string; label: string; modes: Option<string>[] }[];
   };
@@ -290,6 +297,18 @@ export interface InspectedLink {
   platform_name: string;
   url: string;
   needs_resolution: boolean;
+  /** Recognised, but this platform can't be collected right now (and why). */
+  unavailable: string | null;
   duplicate: MediaSummary | null;
   in_flight_job: number | null;
+}
+
+/** State of a native Telegram delivery started from the Mini App ("Save Video"). */
+export interface Delivery {
+  media_id: number;
+  status: "idle" | "sending" | "sent" | "failed";
+  message?: string;
+  outcome?: "original" | "preview" | "too_large" | "missing" | "deleted" | "error" | null;
+  as_video?: boolean | null;
+  repeat?: boolean;
 }

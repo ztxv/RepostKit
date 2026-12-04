@@ -26,6 +26,12 @@ INTERFACE_MODES = ("classic", "miniapp")
 INTERFACE_LABELS = {"classic": "Classic Telegram", "miniapp": "Mini App"}
 THEME_CHOICES = ("system", "dark", "light")
 LIBRARY_VIEWS = ("grid", "list")
+# V2.2: what the Mini App's "Save Video" button does. "telegram" delivers the video into the
+# bot chat as native Telegram media (save it from there, e.g. "Save to Photos" on iPhone);
+# "file" downloads a file through the Mini App (on iPhone this lands in the Files app).
+# Classic mode is unaffected: its "Get original" always sends through Telegram.
+VIDEO_SAVE_METHODS = ("telegram", "file")
+VIDEO_SAVE_LABELS = {"telegram": "Telegram chat", "file": "Download file"}
 
 
 COMMON_TIMEZONES = [
@@ -115,6 +121,8 @@ class AppSettings:
     theme: str = "system"
     reduced_motion: bool = False
     library_view: str = "grid"
+    # V2.2 Mini App "Save Video" behaviour
+    video_save_method: str = "telegram"
 
     def notify_mode(self, key: str) -> str:
         return getattr(self, key)
@@ -175,6 +183,9 @@ def validate_setting(key: str, value: Any) -> Any:
     elif key == "library_view":
         if value not in LIBRARY_VIEWS:
             raise ValueError("invalid library view")
+    elif key == "video_save_method":
+        if value not in VIDEO_SAVE_METHODS:
+            raise ValueError("invalid video save method")
     elif key == "retention_days":
         if value not in RETENTION_CHOICES:
             raise ValueError("invalid retention period")

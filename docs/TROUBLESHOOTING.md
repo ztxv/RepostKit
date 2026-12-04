@@ -32,6 +32,26 @@ redacted) with whoever is helping you.
 | The download took too long | Slow connection or huge file — raise `DOWNLOAD_TIMEOUT_SECONDS`. |
 | URL safety checks | A short link redirected somewhere unexpected. Open it in a browser and send the final link. |
 
+## Reddit
+
+| Symptom | Meaning / fix |
+|---|---|
+| "Reddit asked for a login" | Private, quarantined or banned community, **or** Reddit refusing logged-out access from your network. Reddit commonly does this for VPNs, cloud servers and some data-centre IPs. Try from a home connection. If you can see the post while signed in and are entitled to it, export that browser's cookies to `YTDLP_COOKIES_FILE` (see [PLATFORMS.md → Cookies](PLATFORMS.md#cookies)). RepostKit never bypasses private communities. |
+| "doesn't contain a Reddit-hosted video" | Text, image, gallery-of-images or link post. If it links to a TikTok, Instagram or X video, send that link instead. YouTube and other sites are deliberately not followed. |
+| "still processing this video" | Reddit hasn't finished encoding a fresh upload. Retry in a few minutes. |
+| "FFmpeg is needed to combine them" | Reddit stores sound separately. Install FFmpeg (or use Docker, which includes it) and retry. |
+| Video has no sound | Some Reddit videos are silent at the source. The Mini App's details show **no audio** for those. If the original has sound, check that FFmpeg is detected in `/health`. |
+| A `/s/…` share link fails "URL safety checks" | The share link redirected somewhere other than a Reddit post (for example a deleted post's landing page). Open it in a browser and send the final post link. |
+
+## Threads
+
+Threads links are recognised but can't be collected yet: Threads only serves posts to
+signed-in visitors, and yt-dlp has no Threads extractor. Nothing is wrong with your setup.
+Once yt-dlp adds support, `pip install -U yt-dlp` enables it. Details are in
+[PLATFORMS.md → Threads](PLATFORMS.md#threads).
+
+## Failed jobs
+
 Failed jobs are listed under **🕘 History → ⚠️ Failed Jobs** and in `/health`. Nothing is
 deleted automatically; **✖️ Dismiss** hides a failure.
 
@@ -103,6 +123,16 @@ docker compose build --pull --no-cache && docker compose up -d
 If a new yt-dlp release causes problems, pin the previous one: `pip install yt-dlp==<version>`.
 
 ## Mini App (V2)
+
+**"Save Video" put the video in the Files app on my iPhone.** That was the V2.0 behaviour
+(a browser download). Since V2.2, **Save Video** sends the video to your chat with the bot
+instead. Open the chat, tap the video, then use Telegram's own save option (on iPhone:
+**Save to Photos**). If the button still says **Download File**, change **Settings →
+Telegram → Save Video button** to **Telegram chat**.
+
+**"Delivery failed — Retry".** Telegram refused the upload (network trouble, or the bot
+was blocked). Tap **Retry**. If it keeps failing, make sure you haven't blocked or stopped
+the bot (send it `/start`), and check `/health` → Telegram.
 
 See the troubleshooting section of [MINI_APP.md](MINI_APP.md#troubleshooting)
 ("Open RepostKit in Telegram", sign-in refused, blank screen, tunnel errors, videos that won't play).

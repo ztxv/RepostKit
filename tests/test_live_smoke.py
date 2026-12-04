@@ -4,6 +4,8 @@ Run locally with URLs of content you own or are authorised to download:
 
     REPOSTKIT_LIVE_TIKTOK_URL=https://www.tiktok.com/@you/video/...   \
     REPOSTKIT_LIVE_INSTAGRAM_URL=https://www.instagram.com/reel/...   \
+    REPOSTKIT_LIVE_REDDIT_URL=https://www.reddit.com/r/.../comments/... \
+    REPOSTKIT_LIVE_THREADS_URL=https://www.threads.com/@.../post/...  \
     pytest -m live -v
 
 Optionally set YTDLP_COOKIES_FILE for Instagram content that requires login.
@@ -27,6 +29,7 @@ CASES = [
     ("tiktok", os.environ.get("REPOSTKIT_LIVE_TIKTOK_URL")),
     ("instagram", os.environ.get("REPOSTKIT_LIVE_INSTAGRAM_URL")),
     ("x", os.environ.get("REPOSTKIT_LIVE_X_URL")),
+    ("reddit", os.environ.get("REPOSTKIT_LIVE_REDDIT_URL")),
 ]
 
 
@@ -51,6 +54,22 @@ async def test_live_download(platform: str, url: str | None, tmp_path: Path):
     if FFMPEG and FFPROBE:
         info = await MediaTools(FFMPEG, FFPROBE).validate(result.file_path)
         assert info.video_codec
+        if platform == "reddit" and result.extra.get("has_audio"):
+            # Reddit serves audio separately: it must have been merged in.
+            assert info.audio_codec, "Reddit audio was available but is missing"
+
+
+async def test_live_threads_status():
+    """Reports what the installed yt-dlp can do with a real Threads link (read-only)."""
+    url = os.environ.get("REPOSTKIT_LIVE_THREADS_URL")
+    if not url:
+        pytest.skip("set REPOSTKIT_LIVE_THREADS_URL to run this live test")
+    parser = LinkParser(default_adapters())
+    link = await parser.resolve(parser.parse(url))
+    assert link.platform == "threads"
+    reason = parser.adapter_for("threads").unavailable_reason()
+    if reason:
+        pytest.skip(f"Threads collection is not available with this yt-dlp: {reason}")
 
 
 async def test_live_instagram_connection_read_only():

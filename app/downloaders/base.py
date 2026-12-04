@@ -35,7 +35,9 @@ class ErrorCode(StrEnum):
 TRANSIENT_CODES = frozenset({ErrorCode.NETWORK, ErrorCode.TIMEOUT, ErrorCode.RATE_LIMITED})
 
 ERROR_MESSAGES: dict[ErrorCode, str] = {
-    ErrorCode.UNSUPPORTED: "This link isn't a supported TikTok, Instagram or X (Twitter) video.",
+    ErrorCode.UNSUPPORTED: (
+        "This link isn't a supported TikTok, Instagram, X (Twitter) or Reddit video."
+    ),
     ErrorCode.UNSAFE_URL: "This link was blocked by RepostKit's URL safety checks.",
     ErrorCode.NETWORK: "Network problem while contacting the platform.",
     ErrorCode.TIMEOUT: "The download took too long and was stopped.",
@@ -53,7 +55,7 @@ ERROR_MESSAGES: dict[ErrorCode, str] = {
 
 
 class UnsupportedUrl(Exception):
-    """The text is not a supported (or recognisable) TikTok/Instagram/X video URL."""
+    """The text is not a supported (or recognisable) platform video URL."""
 
 
 class UnsafeUrl(Exception):
@@ -106,6 +108,7 @@ class DownloadResult:
     width: int | None = None
     height: int | None = None
     webpage_url: str | None = None
+    community: str | None = None  # e.g. "r/videos" for Reddit
     extra: dict[str, Any] = field(default_factory=dict)
 
 
@@ -120,6 +123,14 @@ class PlatformAdapter(ABC):
     short_hosts: frozenset[str] = frozenset()
     # True for general-purpose shorteners (t.co) that may lead to another supported platform.
     generic_shortener: bool = False
+
+    def unavailable_reason(self) -> str | None:
+        """Why links of this platform can't be collected right now (None = they can).
+
+        Lets RepostKit recognise a platform's links — and say so honestly — before a
+        working extractor exists (see the Threads adapter).
+        """
+        return None
 
     @abstractmethod
     def parse(self, host: str, path: str, original_url: str) -> ParsedLink:

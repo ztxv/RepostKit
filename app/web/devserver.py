@@ -33,7 +33,7 @@ from app.services.progress import ProgressTracker
 from app.services.storage import Storage
 from app.utils.timeutil import now_iso, to_iso, utcnow
 from app.web.auth import sign_init_data
-from app.web.server import WebContext, WebServer, create_web_app
+from app.web.server import RateLimiter, WebContext, WebServer, create_web_app
 
 log = logging.getLogger("repostkit.dev")
 
@@ -78,9 +78,45 @@ async def mock_script(request: web.Request) -> web.Response:
     )
 
 
+class DevPresenter:
+    """Stands in for the Telegram presenter so "Save Video" can be tried locally.
+
+    It never contacts Telegram: deliveries are simulated (with a short upload delay) and
+    recorded in memory. ``POST /dev/delivery-mode`` switches it to failing, for tests.
+    """
+
+    def __init__(self, delay: float = 1.2) -> None:
+        self.delay = delay
+        self.fail = False
+        self.delivered: list[int] = []
+
+    async def deliver_video(self, chat_id: int, item, *, explain_failures: bool = True):  # type: ignore[no-untyped-def]
+        from app.bot.presenter import DELIVERY_ORIGINAL, VideoDelivery
+
+        await asyncio.sleep(self.delay)
+        if self.fail:
+            raise RuntimeError("simulated Telegram failure (dev server)")
+        self.delivered.append(item.id)
+        return VideoDelivery(DELIVERY_ORIGINAL, "Original sent", as_video=True)
+
+    async def send_caption(self, chat_id: int, item) -> bool:  # type: ignore[no-untyped-def]
+        return bool(item.caption.strip())
+
+
 def make_dev_app(ctx: WebContext) -> web.Application:
     application = create_web_app(ctx)
     application.router.add_get("/dev/telegram-mock.js", mock_script)
+
+    async def delivery_mode(request: web.Request) -> web.Response:
+        presenter = getattr(ctx.app, "presenter", None)
+        if isinstance(presenter, DevPresenter):
+            presenter.fail = request.query.get("mode") == "fail"
+            delay = request.query.get("delay")
+            if delay is not None:
+                presenter.delay = max(0.0, min(float(delay), 10.0))
+        return web.json_response({"ok": True})
+
+    application.router.add_post("/dev/delivery-mode", delivery_mode)
     return application
 
 
@@ -168,6 +204,14 @@ DEMO = [
         "cellauto",
     ),
     ("tiktok", "spam.account", "Not our style", "REJECTED", "720x1280", "smptebars"),
+    (
+        "reddit",
+        "clipmaker42",
+        "My cat discovered the robot vacuum",
+        "PENDING_REVIEW",
+        "1280x720",
+        "testsrc2",
+    ),
 ]
 
 
@@ -208,13 +252,17 @@ async def seed(app, storage: Storage, progress: ProgressTracker) -> None:  # typ
             "tiktok": f"https://www.tiktok.com/@{creator}/video/{source_id}",
             "instagram": f"https://www.instagram.com/reel/DEMO{index:04d}/",
             "x": f"https://x.com/{creator}/status/{source_id}",
+            "reddit": f"https://www.reddit.com/comments/demo{index:02d}/",
         }[platform]
+        if platform == "reddit":
+            source_id = f"demo{index:02d}"
         item = await repos.media.create(
             platform=platform,
             source_id=source_id,
             original_url=url,
             canonical_url=url,
             creator=creator,
+            community="r/aww" if platform == "reddit" else None,
             original_caption=caption,
             caption=f"{caption}\n\nCredit: @{creator}\n\n#memes #funny #reels",
             duration=info.duration,
@@ -318,6 +366,7 @@ async def serve(argv: list[str]) -> None:
         level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
     )
     app = await build_context(config, storage)
+    app.presenter = DevPresenter()  # type: ignore[assignment]  # simulated, never Telegram
     progress = ProgressTracker()
     app.downloads.observer = progress
     if args.seed:
@@ -329,6 +378,8 @@ async def serve(argv: list[str]) -> None:
         progress=progress,
         bot_username="repostkit_dev_bot",
         index_transform=transform_index,
+        # The E2E suite signs in once per test; production keeps its strict default.
+        auth_limiter=RateLimiter(500, 60),
     )
     if args.static_dir:
         ctx.static_dir = Path(args.static_dir).resolve()

@@ -33,7 +33,7 @@ from app.database.models import (
     Publication,
     PublicationStatus,
 )
-from app.downloaders import PLATFORM_EMOJI, platform_name
+from app.downloaders import PLATFORM_EMOJI, creator_handle, platform_name
 from app.services.captions import VARIABLES
 from app.utils.text import (
     esc,
@@ -77,7 +77,7 @@ def source_label(item: MediaItem) -> str:
 
 
 def creator_label(item: MediaItem) -> str:
-    return f"@{item.creator}" if item.creator else "unknown"
+    return creator_handle(item.platform, item.creator) or "unknown"
 
 
 def status_line(item: MediaItem, pub: Publication | None = None) -> str:
@@ -122,6 +122,8 @@ def card_text(
     lines.append("")
     lines.append(f"<b>Source:</b> {source_label(item)}")
     lines.append(f"<b>Creator:</b> {esc(creator_label(item))}")
+    if item.community:  # e.g. the subreddit (V2.2)
+        lines.append(f"<b>Community:</b> {esc(item.community)}")
     lines.append(
         f"<b>Duration:</b> {fmt_duration(item.duration)} · "
         f"<b>Resolution:</b> {fmt_resolution(item.width, item.height)}"

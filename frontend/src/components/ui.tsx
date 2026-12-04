@@ -302,6 +302,22 @@ export function PlatformGlyph({ platform, size = 15 }: { platform: string; size?
         <path d="M5 4.5l14 15M19 4.5l-14 15" />
       </svg>
     );
+  if (platform === "reddit")
+    return (
+      <svg {...common}>
+        <ellipse cx="12" cy="14.5" rx="7.5" ry="5" />
+        <path d="M12 9.5l1.4-5 4 1" />
+        <circle cx="18.6" cy="5.6" r="1.2" />
+        <circle cx="9.3" cy="14" r="0.4" fill="currentColor" />
+        <circle cx="14.7" cy="14" r="0.4" fill="currentColor" />
+      </svg>
+    );
+  if (platform === "threads")
+    return (
+      <svg {...common}>
+        <path d="M16.4 10.6C15.8 7.8 14 6.4 11.8 6.4 8.9 6.4 7 8.9 7 12.2s1.9 5.6 5 5.6c2.6 0 4.6-1.5 4.6-3.7 0-2-1.7-3.1-4.1-3.1-1.6 0-2.9.8-2.9 2 0 1.1 1 1.8 2.2 1.8 2.2 0 3.3-1.8 3.3-4.6" />
+      </svg>
+    );
   return (
     <svg {...common}>
       <circle cx="12" cy="12" r="8" />

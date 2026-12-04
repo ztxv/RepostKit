@@ -50,12 +50,14 @@ from app.services.settings import (
     RETENTION_CHOICES,
     TEMP_MESSAGE_CHOICES,
     THEME_CHOICES,
+    VIDEO_SAVE_LABELS,
     AppSettings,
     validate_setting,
 )
 from app.services.storage import RETENTION_ELIGIBLE, StorageError
 from app.utils.timeutil import from_iso, parse_when, utcnow
 from app.web.auth import AuthError, verify_init_data
+from app.web.delivery import DeliveryRateLimited
 from app.web.serialize import (
     event_dict,
     job_dict,
@@ -199,6 +201,7 @@ def ui_settings(s: AppSettings) -> dict[str, Any]:
         "reduced_motion": s.reduced_motion,
         "library_view": s.library_view,
         "timezone": s.timezone,
+        "video_save_method": s.video_save_method,
     }
 
 
@@ -212,7 +215,7 @@ async def bootstrap(request: web.Request) -> web.Response:
             "app": {"name": APP_NAME, "tagline": TAGLINE, "version": __version__},
             "user": {"id": session.user_id, "first_name": session.first_name},
             "settings": ui_settings(app.settings.current),
-            "platforms": platforms(),
+            "platforms": platforms(app.parser),
             "bot_username": ctx.bot_username,
             "instagram": {"configured": app.publishing.configured},
             "features": {
@@ -445,11 +448,22 @@ async def apply_caption(request: web.Request) -> web.Response:
 
 class SendBody(Body):
     what: Literal["video", "caption"] = "video"
+    # Explicitly send the same video again within the duplicate-tap cooldown.
+    again: bool = False
+
+
+# How long POST /send waits for a quick delivery before answering "still sending".
+DELIVERY_WAIT_SECONDS = 8.0
 
 
 @routes.post("/api/media/{id}/send")
 async def send_to_telegram(request: web.Request) -> web.Response:
-    """Deliver the video (or its caption) to the owner's Telegram chat via the bot."""
+    """Deliver the video (or its caption) to the owner's own Telegram chat via the bot.
+
+    The destination is always the authenticated owner's user ID (the bot's private chat
+    with them) — never a client-supplied chat. Videos are delivered as native Telegram
+    media through the same code path as the classic dashboard's "Get original".
+    """
     ctx = get_ctx(request)
     session = get_session(request)
     media_id = int_param(request, "id")
@@ -462,14 +476,36 @@ async def send_to_telegram(request: web.Request) -> web.Response:
         return json_response({"message": "Caption sent to your Telegram chat."})
     if item.media_status == MediaStatus.DISCARDED or item.files_deleted:
         raise ApiError(410, "gone", "This video's files were deleted.")
+    if not file_exists(ctx, item.original_path):
+        raise ApiError(404, "missing_file", "The video file is missing from storage.")
+
+    async def deliver() -> Any:
+        # Re-read the item so file IDs cached by an earlier delivery are reused.
+        fresh = await ctx.app.repos.media.get(media_id)
+        return await presenter.deliver_video(session.user_id, fresh or item, explain_failures=False)
+
     try:
-        status = await presenter.send_original(session.user_id, item)
-    except Exception:
-        log.exception("Sending video #%s to Telegram failed", media_id)
+        state = ctx.deliveries.start(session.user_id, media_id, deliver, again=body.again)
+    except DeliveryRateLimited:
         raise ApiError(
-            502, "telegram_failed", "Telegram didn't accept the file. Try again."
+            429, "rate_limited", "Too many videos sent in a minute. Wait a moment."
         ) from None
-    return json_response({"message": f"{status} — check your Telegram chat."})
+    await ctx.deliveries.wait(state, DELIVERY_WAIT_SECONDS)
+    payload = state.as_dict()
+    state.repeat = False
+    return json_response(payload, 200 if state.done else 202)
+
+
+@routes.get("/api/media/{id}/send")
+async def delivery_status(request: web.Request) -> web.Response:
+    """State of the latest Telegram delivery of this video (for polling while sending)."""
+    ctx = get_ctx(request)
+    session = get_session(request)
+    media_id = int_param(request, "id")
+    state = ctx.deliveries.get(session.user_id, media_id)
+    if state is None:
+        return json_response({"media_id": media_id, "status": "idle"})
+    return json_response(state.as_dict())
 
 
 class MoreBody(Body):
@@ -728,6 +764,7 @@ async def inspect_links(request: web.Request) -> web.Response:
                 "platform_name": platform_name(link.platform),
                 "url": link.original_url,
                 "needs_resolution": link.needs_resolution,
+                "unavailable": ctx.app.parser.adapter_for(link.platform).unavailable_reason(),
                 "duplicate": media_summary(existing, ctx.signer) if existing else None,
                 "in_flight_job": in_flight.id if in_flight else None,
             }
@@ -745,9 +782,19 @@ async def submit_jobs(request: web.Request) -> web.Response:
         raise ApiError(
             400,
             "no_link",
-            "No supported link found. Paste a TikTok, Instagram or X (Twitter) video link.",
+            "No supported link found. Paste a TikTok, Instagram, X (Twitter) or Reddit video link.",
             rejected=rejected[:5],
         )
+    unavailable: list[dict[str, str]] = []
+    for link in list(links):
+        reason = ctx.app.parser.adapter_for(link.platform).unavailable_reason()
+        if reason:
+            links.remove(link)
+            unavailable.append(
+                {"url": link.original_url, "platform": link.platform, "reason": reason}
+            )
+    if not links:
+        raise ApiError(400, "platform_unavailable", unavailable[0]["reason"])
     jobs, skipped = [], []
     for link in links:
         in_flight = await ctx.app.downloads.find_in_flight(link)
@@ -757,7 +804,10 @@ async def submit_jobs(request: web.Request) -> web.Response:
         job = await ctx.app.downloads.submit(link, None, force=body.force)
         ctx.app.downloads.start(job.id)
         jobs.append(job_dict(job, ctx.progress))
-    return json_response({"jobs": jobs, "skipped": skipped, "rejected": rejected[:5]}, 201)
+    return json_response(
+        {"jobs": jobs, "skipped": skipped, "rejected": rejected[:5], "unavailable": unavailable},
+        201,
+    )
 
 
 @routes.get("/api/activity")
@@ -1009,6 +1059,7 @@ EDITABLE_SETTINGS = (
     "theme",
     "reduced_motion",
     "library_view",
+    "video_save_method",
 )
 
 
@@ -1038,6 +1089,7 @@ def settings_payload(ctx: WebContext) -> dict[str, Any]:
             "interface_mode": opts(INTERFACE_LABELS.items()),
             "theme": opts((t, t.title()) for t in THEME_CHOICES),
             "library_view": opts((v, v.title()) for v in LIBRARY_VIEWS),
+            "video_save_method": opts(VIDEO_SAVE_LABELS.items()),
             "timezone": COMMON_TIMEZONES,
             "notifications": [
                 {

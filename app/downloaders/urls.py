@@ -28,7 +28,8 @@ from app.downloaders.base import (
 # Candidate URLs inside free text (with or without scheme).
 _URL_CANDIDATE_RE = re.compile(
     r"(?i)\b(?:[a-z][a-z0-9+.-]*://[^\s<>\"']+"
-    r"|(?:[a-z0-9-]+\.)*(?:tiktok\.com|instagram\.com|twitter\.com|x\.com|t\.co)/[^\s<>\"']*)"
+    r"|(?:[a-z0-9-]+\.)*(?:tiktok\.com|instagram\.com|twitter\.com|x\.com|t\.co"
+    r"|reddit\.com|redd\.it|threads\.com|threads\.net)/[^\s<>\"']*)"
 )
 _TRAILING = ".,;:!?)]}>'\"»”’"
 MAX_LINKS_PER_MESSAGE = 5

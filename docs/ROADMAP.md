@@ -16,7 +16,7 @@ management, Docker deployment. Manual publishing only.
 - Optional Telegram chat cleanup (separate from media retention).
 - Diagnostics for X and publishing.
 
-## V2.0 (this release)
+## V2.0
 
 - Optional **Telegram Mini App**: Home, Library (search, filters, bulk actions), video
   playback, captions editor, Queue (reorder, schedule), Activity (live progress, retry),
@@ -25,6 +25,18 @@ management, Docker deployment. Manual publishing only.
 - Server-verified Telegram sign-in, signed media URLs, and local-only dev server and
   end-to-end tests. See [MINI_APP.md](MINI_APP.md).
 
+## V2.2 (this release)
+
+- **Save Video sends to your Telegram chat**, so iPhone users can save to Photos from
+  Telegram instead of ending up in the Files app. **Download File** remains, and a
+  setting picks which one is the main button.
+- **Reddit** video collection (all common link forms, audio merged with FFmpeg, subreddit
+  metadata, Reddit-specific errors).
+- **Threads** links recognised and explained. Collection waits for a legitimate extractor
+  (see [PLATFORMS.md](PLATFORMS.md#threads)).
+- Platform consistency across both interfaces; contributor docs, security policy and
+  issue templates.
+
 ## Possible next steps
 
 - **Unattended publishing at the scheduled time** — only as an explicitly enabled
@@ -32,7 +44,8 @@ management, Docker deployment. Manual publishing only.
   are reminders.
 - Optional in-app token refresh for Instagram Login tokens.
 - Cover image / thumbnail offset and collaborators for Reels.
-- Additional adapters: YouTube Shorts, Reddit.
+- Additional adapters: YouTube Shorts; Threads once yt-dlp supports it (no code change
+  expected).
 - CSV export.
 - Mini App: push updates (Server-Sent Events) instead of polling, persistent sessions,
   upload progress for publishing, and swipe gestures in review.

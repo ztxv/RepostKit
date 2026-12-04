@@ -186,6 +186,7 @@ async def build_context(config: Config, storage: Storage) -> AppContext:
         config_summary=config_summary(config, media_tools),
         publishing=publishing,
         chat=chat,
+        parser=parser,
     )
     return AppContext(
         config=config,

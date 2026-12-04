@@ -18,7 +18,7 @@ from pathlib import Path
 from app import APP_NAME, __version__
 from app.database import JobStatus, Repositories
 from app.database.models import ACTIVE_JOB_STATUSES
-from app.downloaders import PLATFORM_NAMES
+from app.downloaders import PLATFORM_NAMES, LinkParser
 from app.downloaders.ytdlp import ytdlp_version
 from app.services.chat_cleanup import ChatCleanupService
 from app.services.media import MediaTools
@@ -109,7 +109,9 @@ class DiagnosticsService:
         started_at: float | None = None,
         publishing: PublishingService | None = None,
         chat: ChatCleanupService | None = None,
+        parser: LinkParser | None = None,
     ) -> None:
+        self.parser = parser
         self.publishing = publishing
         self.chat = chat
         self.repos = repos
@@ -150,6 +152,11 @@ class DiagnosticsService:
         since = to_iso(utcnow() - timedelta(hours=24))
         result: dict[str, tuple[str, str]] = {}
         for key in PLATFORM_NAMES:
+            reason = self._unavailable(key)
+            if reason:
+                # Recognised, but no legitimate way to collect it yet: never "verified".
+                result[key] = (INFO, f"links recognised; collection not available — {reason}")
+                continue
             last_ok = from_iso(successes.get(key))
             outcome = outcomes.get(key)
             failures = await self.repos.jobs.failures_since(key, since)
@@ -164,6 +171,14 @@ class DiagnosticsService:
             else:
                 result[key] = (OK, f"verified — last success {fmt_ago(last_ok)}")
         return result
+
+    def _unavailable(self, platform: str) -> str | None:
+        if self.parser is None:
+            return None
+        try:
+            return self.parser.adapter_for(platform).unavailable_reason()
+        except KeyError:
+            return None
 
     async def health(self) -> HealthReport:
         report = HealthReport(generated_at=to_iso(utcnow()))

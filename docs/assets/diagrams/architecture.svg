@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 560" width="960" height="560" role="img" aria-labelledby="t d">
+  <title id="t">RepostKit architecture</title>
+  <desc id="d">Telegram chat and the Mini App both reach one Python process. The bot and the web API share the same services, which use platform adapters running yt-dlp and FFmpeg, store files on disk and records in SQLite, and optionally publish to Instagram through Meta's official API.</desc>
+  <style>
+    text{font-family:Inter,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;fill:#ece9f7}
+    .h{font-size:15px;font-weight:700}.s{font-size:12px;fill:#b6b0cc}.lbl{font-size:11px;fill:#9d97b5}
+    .box{fill:#211e2e;stroke:#3b3653;stroke-width:1.5}
+    .acc{fill:#2c2150;stroke:#7c5ce6;stroke-width:1.5}
+    .ext{fill:#1b1926;stroke:#4a4562;stroke-width:1.5;stroke-dasharray:5 4}
+    .ln{stroke:#8a83a6;stroke-width:1.6;fill:none;marker-end:url(#a)}
+    .opt{stroke-dasharray:6 5}
+  </style>
+  <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#8a83a6"/></marker></defs>
+  <rect width="960" height="560" rx="18" fill="#15131d"/>
+
+  <!-- clients -->
+  <rect class="box" x="30" y="70" width="190" height="70" rx="12"/>
+  <text class="h" x="48" y="100">Telegram chat</text><text class="s" x="48" y="122">share links, tap buttons</text>
+  <rect class="box" x="30" y="190" width="190" height="70" rx="12"/>
+  <text class="h" x="48" y="220">Mini App</text><text class="s" x="48" y="242">React, inside Telegram</text>
+
+  <rect class="ext" x="260" y="70" width="150" height="70" rx="12"/>
+  <text class="h" x="278" y="100">Telegram Bot API</text><text class="s" x="278" y="122">long polling</text>
+  <rect class="ext" x="260" y="190" width="150" height="70" rx="12"/>
+  <text class="h" x="278" y="220">Your HTTPS tunnel</text><text class="s" x="278" y="242">optional</text>
+
+  <line class="ln" x1="220" y1="105" x2="256" y2="105"/>
+  <line class="ln opt" x1="220" y1="225" x2="256" y2="225"/>
+
+  <!-- process -->
+  <rect x="440" y="44" width="490" height="366" rx="16" fill="none" stroke="#3b3653" stroke-width="1.5"/>
+  <text class="lbl" x="770" y="400">ONE PYTHON PROCESS</text>
+  <rect class="box" x="460" y="70" width="200" height="70" rx="12"/>
+  <text class="h" x="478" y="100">aiohttp web API</text><text class="s" x="478" y="122">signed initData, sessions</text>
+  <rect class="box" x="710" y="70" width="200" height="70" rx="12"/>
+  <text class="h" x="728" y="100">aiogram bot</text><text class="s" x="728" y="122">owner check on every update</text>
+  <path class="ln" d="M410 90 H430 V18 H810 V66"/>
+  <path class="ln opt" d="M410 225 H446 V105 H456"/>
+
+  <rect class="acc" x="460" y="175" width="450" height="110" rx="12"/>
+  <text class="h" x="478" y="203">Shared services</text>
+  <text class="s" x="478" y="226">download pipeline · captions · queue + reminders · storage</text>
+  <text class="s" x="478" y="246">Save Video delivery · publishing · diagnostics · chat cleanup</text>
+  <text class="s" x="478" y="266">both interfaces call the same code, so they always agree</text>
+  <line class="ln" x1="560" y1="140" x2="560" y2="171"/>
+  <line class="ln" x1="810" y1="140" x2="810" y2="171"/>
+
+  <rect class="box" x="460" y="315" width="450" height="76" rx="12"/>
+  <text class="h" x="478" y="343">Platform adapters</text>
+  <text class="s" x="478" y="365">TikTok · Instagram · X · Reddit · Threads (links only)</text>
+  <text class="s" x="478" y="382">URL allowlist, safe short-link resolution</text>
+  <line class="ln" x1="685" y1="285" x2="685" y2="311"/>
+
+  <!-- below -->
+  <rect class="ext" x="460" y="450" width="210" height="76" rx="12"/>
+  <text class="h" x="478" y="480">yt-dlp + FFmpeg</text><text class="s" x="478" y="502">subprocesses, timeouts</text>
+  <line class="ln" x1="565" y1="391" x2="565" y2="446"/>
+
+  <rect class="box" x="30" y="330" width="190" height="70" rx="12"/>
+  <text class="h" x="48" y="360">SQLite</text><text class="s" x="48" y="382">jobs, media, queue, settings</text>
+  <rect class="box" x="30" y="430" width="190" height="70" rx="12"/>
+  <text class="h" x="48" y="460">Media on disk</text><text class="s" x="48" y="482">originals, previews</text>
+  <path class="ln" d="M460 272 H330 V365 H224"/>
+  <path class="ln" d="M330 365 V465 H224"/>
+
+  <rect class="ext" x="700" y="450" width="230" height="76" rx="12"/>
+  <text class="h" x="718" y="480">Meta Graph API</text><text class="s" x="718" y="502">optional Instagram Reels</text>
+  <path class="ln opt" d="M880 285 V446"/>
+</svg>

@@ -161,6 +161,7 @@ export function useSettingsMutation() {
             reduced_motion: v.reduced_motion,
             library_view: v.library_view,
             timezone: v.timezone,
+            video_save_method: v.video_save_method,
           },
         });
       }

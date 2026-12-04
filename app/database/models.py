@@ -129,6 +129,7 @@ class MediaItem:
     created_at: str
     updated_at: str
     media_count: int | None = None  # videos in the source post (X), when more than one
+    community: str | None = None  # where it was posted, e.g. "r/videos" (Reddit), V2.2
 
     @classmethod
     def from_row(cls, row) -> MediaItem:

@@ -58,6 +58,7 @@ _MEDIA_COLUMNS = {
     "saved",
     "job_id",
     "media_count",
+    "community",
 }
 
 
@@ -118,13 +119,14 @@ class MediaRepository:
         clauses: list[str] = []
         params: list[Any] = []
         if search:
-            # Plain substring match (LIKE with escaped wildcards) on creator and captions.
+            # Plain substring match (LIKE with escaped wildcards) on creator, captions and
+            # community (e.g. "r/videos").
             term = "%" + search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
             clause = (
                 "(creator LIKE ? ESCAPE '\\' OR caption LIKE ? ESCAPE '\\' "
-                "OR original_caption LIKE ? ESCAPE '\\'"
+                "OR original_caption LIKE ? ESCAPE '\\' OR community LIKE ? ESCAPE '\\'"
             )
-            params.extend([term, term, term])
+            params.extend([term, term, term, term])
             digits = search.lstrip("#")
             if digits.isdigit() and len(digits) <= 12:
                 clause += " OR id = ?"

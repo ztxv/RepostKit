@@ -13,10 +13,10 @@ from dataclasses import dataclass
 
 from app.database.models import CaptionPreset, HashtagGroup, MediaItem
 from app.database.repositories import HashtagRepository, MediaRepository, PresetRepository
-from app.downloaders import platform_name
+from app.downloaders import creator_handle, platform_name
 from app.services.settings import SettingsService
 
-VARIABLES = ("creator", "platform", "source_url", "original_caption")
+VARIABLES = ("creator", "platform", "source_url", "original_caption", "community")
 _VAR_RE = re.compile(r"\{(" + "|".join(VARIABLES) + r")\}")
 _TAG_RE = re.compile(r"^#?([0-9A-Za-z_À-￿]{1,100})$")
 MAX_CAPTION = 2200  # Instagram caption limit
@@ -35,14 +35,22 @@ class CaptionContext:
     platform: str | None
     source_url: str | None
     original_caption: str | None
+    community: str | None = None  # V2.2: e.g. "r/videos"
 
     @classmethod
     def from_item(cls, item: MediaItem) -> CaptionContext:
-        return cls(item.creator, item.platform, item.canonical_url, item.original_caption)
+        return cls(
+            item.creator,
+            item.platform,
+            item.canonical_url,
+            item.original_caption,
+            item.community,
+        )
 
     def values(self) -> dict[str, str]:
         return {
-            "creator": f"@{self.creator}" if self.creator else "the original creator",
+            "creator": creator_handle(self.platform, self.creator) or "the original creator",
+            "community": self.community or "",
             "platform": platform_name(self.platform) if self.platform else "",
             "source_url": self.source_url or "",
             "original_caption": self.original_caption or "",

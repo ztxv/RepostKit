@@ -28,6 +28,7 @@ from app.downloaders import (
     ParsedLink,
     UnsafeUrl,
     UnsupportedUrl,
+    creator_handle,
     platform_name,
 )
 from app.downloaders.urls import Fetcher, HostResolver
@@ -372,7 +373,13 @@ class DownloadService:
                     log.warning("Preview for job %s failed: %s", job.id, self.redact(exc.detail))
 
             caption = await self.captions.initial_caption(
-                CaptionContext(result.creator, link.platform, link.canonical_url, result.caption)
+                CaptionContext(
+                    result.creator,
+                    link.platform,
+                    link.canonical_url,
+                    result.caption,
+                    result.community,
+                )
             )
             item = await self.repos.media.create(
                 platform=link.platform,
@@ -397,6 +404,7 @@ class DownloadService:
                 preview_note=preview_note,
                 job_id=job.id,
                 media_count=result.extra.get("media_count"),
+                community=result.community,
             )
         except BaseException:
             for p in created:
@@ -415,7 +423,7 @@ class DownloadService:
         await self.repos.events.log(
             "collected",
             f"Collected {platform_name(item.platform)} video #{item.id}"
-            + (f" by @{item.creator}" if item.creator else ""),
+            + (f" by {creator_handle(item.platform, item.creator)}" if item.creator else ""),
             media_id=item.id,
             job_id=job.id,
         )

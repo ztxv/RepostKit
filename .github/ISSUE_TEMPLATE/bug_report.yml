@@ -1,0 +1,57 @@
+name: Bug report
+description: Something in RepostKit doesn't work as documented.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! **Never paste tokens, cookies or your `.env`.** For security problems, use SECURITY.md instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: dropdown
+    id: interface
+    attributes:
+      label: Interface
+      options:
+        - Classic Telegram bot
+        - Mini App
+        - Both
+        - Not interface-related (startup, Docker, …)
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: RepostKit version
+      description: Shown by `python -m app check` and in /health.
+      placeholder: "2.2.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: deploy
+    attributes:
+      label: How do you run it?
+      options:
+        - Docker Compose
+        - Python on Windows
+        - Python on macOS
+        - Python on Linux / VPS
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: client
+    attributes:
+      label: Telegram client (for Mini App issues)
+      placeholder: "Telegram for iOS 12.x, iPhone 15"
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostic report or logs
+      description: /health → 📤 Export Diagnostic Report is redacted, but please read it before pasting.
+      render: text

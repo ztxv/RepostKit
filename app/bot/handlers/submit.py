@@ -1,4 +1,4 @@
-"""Link submission: any message containing a TikTok/Instagram/X URL starts a download job."""
+"""Link submission: any message containing a supported video URL starts a download job."""
 
 from __future__ import annotations
 
@@ -9,14 +9,15 @@ from aiogram.types import Message
 from app.bot.cards import job_status_text
 from app.bot.routes import Routes
 from app.context import AppContext
+from app.downloaders import PLATFORM_EMOJI, platform_name
 from app.services.settings import NOTIFY, OFF
 from app.utils.text import esc, truncate
 
 router = Routes("submit")
 
 HINT = (
-    "📎 Send me a <b>TikTok</b>, <b>Instagram</b> or <b>X (Twitter)</b> video link to collect "
-    "it — share it from the app or paste it here.\nOpen /menu for the dashboard."
+    "📎 Send me a <b>TikTok</b>, <b>Instagram</b>, <b>X (Twitter)</b> or <b>Reddit</b> video "
+    "link to collect it — share it from the app or paste it here.\nOpen /menu for the dashboard."
 )
 
 
@@ -38,14 +39,22 @@ async def on_text(message: Message, app: AppContext) -> None:
             await p.send_temp(
                 message.chat.id,
                 f"🚫 <b>Unsupported link</b>\n<code>{esc(truncate(rejected[0], 200))}</code>\n\n"
-                "RepostKit supports TikTok videos, Instagram Reels / video posts and "
-                "X (Twitter) posts with video.",
+                "RepostKit supports TikTok videos, Instagram Reels / video posts, "
+                "X (Twitter) posts with video and Reddit-hosted videos.",
             )
         else:
             await p.send_temp(message.chat.id, HINT)
         return
     mode = app.settings.current.notify_download_started
     for link in links:
+        reason = app.parser.adapter_for(link.platform).unavailable_reason()
+        if reason:
+            await p.send_temp(
+                message.chat.id,
+                f"{PLATFORM_EMOJI.get(link.platform, '🔗')} <b>{esc(platform_name(link.platform))} "
+                f"link recognised</b>\n\n{esc(reason)}",
+            )
+            continue
         in_flight = await app.downloads.find_in_flight(link)
         if in_flight is not None:
             await p.send_temp(

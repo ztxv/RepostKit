@@ -5,6 +5,8 @@ services, SQLite, and the local filesystem. There is no queue broker or external
 Since V2, an **optional** aiohttp web server in the same process serves the Telegram Mini
 App. It is off by default.
 
+<p align="center"><img src="assets/diagrams/architecture.svg" width="860" alt="RepostKit architecture: Telegram chat and Mini App reach one Python process whose bot and web API share the same services, platform adapters, SQLite and media storage"></p>
+
 ```mermaid
 flowchart TB
     subgraph Telegram
@@ -39,7 +41,7 @@ flowchart TB
 | `app/config.py` | Environment configuration (pydantic-settings) with friendly errors |
 | `app/context.py` | `AppContext` — the container injected into handlers as `app` |
 | `app/database/` | Schema + migrations (`PRAGMA user_version`), models, lifecycle rules, repositories |
-| `app/downloaders/` | `PlatformAdapter` interface, URL safety (`urls.py`), yt-dlp runner, TikTok/Instagram/X adapters |
+| `app/downloaders/` | `PlatformAdapter` interface, URL safety (`urls.py`), yt-dlp runner, TikTok/Instagram/X/Reddit/Threads adapters |
 | `app/services/downloads.py` | Persistent job pipeline, retries, duplicate detection, recovery |
 | `app/services/media.py` | FFprobe inspection, validation, previews, thumbnails |
 | `app/services/queue.py` | Queue operations and the reminder loop |
@@ -61,6 +63,7 @@ flowchart TB
 | `app/web/server.py` | aiohttp app: guard middleware (auth, Origin, rate limits, body limits, headers) and the static whitelist (V2) |
 | `app/web/auth.py` | `initData` verification, in-memory sessions, signed media URLs (V2) |
 | `app/web/api.py` | JSON API routes with pydantic validation (V2) |
+| `app/web/delivery.py` | `DeliveryManager`: the Mini App's Save Video sends (in-flight joining, cooldown, rate and concurrency limits) (V2.2) |
 | `app/web/serialize.py` | Database rows → API JSON (never exposes paths) (V2) |
 | `app/web/devserver.py` | `python -m app devserver`: local-only browser development with a mock Telegram (V2) |
 | `frontend/` | React + TypeScript + Vite source of the Mini App; builds into `app/web/static` (V2) |
@@ -224,6 +227,49 @@ resolved with the same hop-by-hop safety rules. Because it is a generic shortene
 lead to another supported platform. An off-platform target is rejected without being
 fetched.
 
+## Reddit adapter (V2.2)
+
+`app/downloaders/reddit.py` accepts post, user-post, comment, gallery, `redd.it`,
+app-share (`/r/<sub>/s/<code>`) and video (`v.redd.it/<id>`, `/video/<id>`) links. Every
+post form normalises to `https://www.reddit.com/comments/<id>/`, and the source ID is the
+lowercase post ID, so a post is a duplicate however it was shared. Share and video links
+are resolved hop by hop with the usual safety rules.
+
+Downloads pass `--use-extractors reddit`. A link post that points to YouTube or anywhere
+else is therefore never followed: there is no server-side request forgery through a
+`url_transparent` result. Reddit serves DASH video and audio separately. With FFmpeg the
+format selector is `bv*+ba/b` and the two are merged by stream copy. Without FFmpeg it
+falls back to `b[ext=mp4]/b`. `YtDlpAdapter.can_merge()` decides which. The subreddit is
+stored in `media_items.community` (`r/<name>`); the poster is shown as `u/<name>` through
+`creator_handle()`. `reddit_error()` rewrites yt-dlp failures into Reddit-specific
+messages (no hosted video, still processing, login wall, FFmpeg missing).
+
+## Threads adapter (V2.2)
+
+`app/downloaders/threads.py` recognises and normalises Threads links. It returns
+`unavailable_reason()` while the installed yt-dlp has no Threads extractor (checked once
+against the installed yt-dlp's extractor list, cached). The bot, the API's inspect/submit routes and
+diagnostics consult `unavailable_reason()`: links are named, explained and never turned
+into jobs. If a job reaches the adapter anyway (for example, a resumed job), it fails
+cleanly with `UNSUPPORTED`. When yt-dlp gains an extractor, the same adapter downloads
+through it, restricted with `--use-extractors`. See [PLATFORMS.md](PLATFORMS.md#threads)
+for why there is no workaround.
+
+## Save Video delivery (V2.2)
+
+`Presenter.deliver_video()` is the one delivery path for the classic **📥 Save Video**
+button and the Mini App. It reuses a cached Telegram `file_id`. Otherwise it uploads the
+original with `sendVideo` when it's natively playable and within the upload limit, sends
+it as a document when it isn't playable inline, and sends the labelled preview when the
+original is too large. It returns a `VideoDelivery` (outcome, status, `as_video`).
+
+In the Mini App, `POST /api/media/{id}/send` hands the work to `DeliveryManager`. The
+manager joins a send already in flight, answers "already sent" for 20 s afterwards
+(unless `again: true`), limits each user to 12 sends a minute and runs 2 uploads at once.
+The request waits up to 8 s, then returns `202` with the state, and the app polls
+`GET /api/media/{id}/send`. The destination is always the signed-in owner's own chat.
+Exceptions are logged and never returned to the client.
+
 ## Adding a platform
 
 1. Create `app/downloaders/<platform>.py` with a subclass of `YtDlpAdapter` (or
@@ -231,8 +277,13 @@ fetched.
    `hosts`, optional `short_hosts`/`creator_fields`, and implement `parse()` to return a
    `ParsedLink` with a canonical URL and source ID (raise `UnsupportedUrl` otherwise).
 2. Register it in `default_adapters()` and add its name/emoji to `PLATFORM_NAMES`/
-   `PLATFORM_EMOJI` in `app/downloaders/__init__.py`.
-3. Add URL tests to `tests/test_urls.py`.
+   `PLATFORM_EMOJI` in `app/downloaders/__init__.py` (and `HANDLE_PREFIX` if creators
+   aren't `@handles`). Add the hosts to the candidate regex in `app/downloaders/urls.py`.
+3. Set `extractors = ("<yt-dlp extractor>",)` so downloads can't wander to other sites.
+4. Override `unavailable_reason()` if collection can be impossible in some environments.
+5. Add a glyph for the Mini App in `frontend/src/components/ui.tsx` (`PlatformGlyph`).
+6. Add URL tests (see `tests/test_reddit_threads.py`) and scripted yt-dlp scenarios in
+   `tests/fake_ytdlp.py`.
 
 The pipeline, duplicate detection, library filters and diagnostics pick it up automatically.
 
@@ -245,6 +296,8 @@ transaction at startup and are tracked with `PRAGMA user_version`; never edit ol
 |---|---|---|
 | 1 | 1.0 | Initial schema |
 | 2 | 1.1 | `media_items.media_count`; `publications` (+ partial unique index for open publications); `chat_messages`. Additive only. |
+| 3 | 2.2 | `media_items.community` (e.g. the subreddit). Additive; existing rows keep `NULL`. |
 
-V2.0 adds **no migration**. New preferences (interface mode, theme, reduced motion,
+V2.0 adds **no migration**; V2.2's `video_save_method` preference likewise lives in the
+`settings` table. New preferences (interface mode, theme, reduced motion,
 library view) live in the existing `settings` key/value table with defaults.

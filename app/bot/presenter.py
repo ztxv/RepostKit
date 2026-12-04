@@ -44,6 +44,7 @@ from app.bot.miniapp import add_open_row, miniapp_mode
 from app.bot.publishing_views import progress_text, result_view
 from app.context import AppContext
 from app.database.models import Job, MediaItem, MediaStatus, Publication, PublicationStatus
+from app.downloaders import creator_handle
 from app.services.queue import DeliveryError
 from app.services.settings import NOTIFY, OFF
 from app.services.storage import StorageError
@@ -65,6 +66,26 @@ class VideoSource:
             return self.file_id
         assert self.path is not None
         return FSInputFile(self.path, filename=f"repostkit{self.path.suffix}")
+
+
+# Outcomes of ``Presenter.deliver_video``.
+DELIVERY_ORIGINAL = "original"  # the original file was delivered
+DELIVERY_PREVIEW = "preview"  # original over the upload limit → labelled preview delivered
+DELIVERY_TOO_LARGE = "too_large"  # original over the limit and no preview: nothing sent
+DELIVERY_MISSING = "missing"  # the original file is missing from storage
+DELIVERY_DELETED = "deleted"  # files were discarded / cleaned up by retention
+
+
+@dataclass(frozen=True)
+class VideoDelivery:
+    outcome: str
+    status: str  # short human status ("Original sent")
+    as_video: bool = False  # True: playable Telegram video; False: sent as a file
+    detail: str | None = None
+
+    @property
+    def sent(self) -> bool:
+        return self.outcome in (DELIVERY_ORIGINAL, DELIVERY_PREVIEW)
 
 
 def is_media_message(message: Message) -> bool:
@@ -316,20 +337,40 @@ class Presenter:
     # ---- file delivery -----------------------------------------------------------------
 
     async def send_original(self, chat_id: int, item: MediaItem) -> str:
-        """Send the video file. Returns a short status for the callback toast."""
+        """Classic dashboard: send the video file. Returns a short status for the toast."""
+        return (await self.deliver_video(chat_id, item)).status
+
+    async def deliver_video(
+        self, chat_id: int, item: MediaItem, *, explain_failures: bool = True
+    ) -> VideoDelivery:
+        """Deliver a video to ``chat_id`` as native Telegram media where possible.
+
+        Shared by the classic dashboard ("Get original") and the Mini App ("Save Video"),
+        so both interfaces have exactly one delivery pipeline. The original is sent as a
+        playable video when Telegram can play it, as a file when it can't, and when it
+        exceeds the upload limit the (clearly labelled) preview is sent instead — never
+        silently presented as the original. With ``explain_failures`` the reason for a
+        non-delivery is also posted in the chat (classic behaviour); the Mini App shows
+        it in the app instead.
+        """
         if item.files_deleted or not item.original_path:
-            await self.bot.send_message(chat_id, "🗑️ This video's files were deleted from storage.")
-            return "Files were deleted"
+            if explain_failures:
+                await self.bot.send_message(
+                    chat_id, "🗑️ This video's files were deleted from storage."
+                )
+            return VideoDelivery(DELIVERY_DELETED, "Files were deleted")
         original = self._path(item.original_path)
         if original is None:
-            await self.bot.send_message(
-                chat_id,
-                f"⚠️ The original file for video #{item.id} is missing from storage "
-                f"(<code>{esc(item.original_path)}</code>).",
-            )
-            return "Original file missing"
+            if explain_failures:
+                await self.bot.send_message(
+                    chat_id,
+                    f"⚠️ The original file for video #{item.id} is missing from storage "
+                    f"(<code>{esc(item.original_path)}</code>).",
+                )
+            return VideoDelivery(DELIVERY_MISSING, "Original file missing")
         size = original.stat().st_size
-        label = f"{source_label(item)} · {esc('@' + item.creator) if item.creator else ''}"
+        handle = creator_handle(item.platform, item.creator)
+        label = f"{source_label(item)} · {esc(handle) if handle else ''}"
 
         if size <= self.app.upload_limit:
             caption = f"📥 <b>Original</b> · {label} · {fmt_size(size)}"
@@ -340,7 +381,7 @@ class Presenter:
                         chat_id, item.tg_original_file_id, caption=caption
                     )
                     await self.tag(sent, "file", media_id=item.id)
-                    return "Original sent"
+                    return VideoDelivery(DELIVERY_ORIGINAL, "Original sent", as_video=False)
                 await self.app.repos.media.set_original_file_id(item.id, None)
             if playable_original:
                 source = (
@@ -364,7 +405,7 @@ class Presenter:
                     )
                 await self._remember_card_file(item, msg)
                 await self.tag(msg, "file", media_id=item.id)
-                return "Original sent"
+                return VideoDelivery(DELIVERY_ORIGINAL, "Original sent", as_video=True)
             msg = await self.bot.send_document(
                 chat_id,
                 FSInputFile(original, filename=f"repostkit-{item.id}{original.suffix}"),
@@ -373,7 +414,7 @@ class Presenter:
             if msg.document:
                 await self.app.repos.media.set_original_file_id(item.id, msg.document.file_id)
             await self.tag(msg, "file", media_id=item.id)
-            return "Original sent"
+            return VideoDelivery(DELIVERY_ORIGINAL, "Original sent", as_video=False)
 
         limit_mb = self.app.upload_limit // (1024 * 1024)
         explanation = (
@@ -393,9 +434,17 @@ class Presenter:
                 **self._video_kwargs(item, source),
             )
             await self._remember_card_file(item, msg)
-            return "Preview sent (original too large)"
-        await self.bot.send_message(chat_id, f"⚠️ {explanation}")
-        return "Original too large for Telegram"
+            return VideoDelivery(
+                DELIVERY_PREVIEW, "Preview sent (original too large)", as_video=True
+            )
+        if explain_failures:
+            await self.bot.send_message(chat_id, f"⚠️ {explanation}")
+        return VideoDelivery(
+            DELIVERY_TOO_LARGE,
+            "Original too large for Telegram",
+            detail=f"The original ({fmt_size(size)}) exceeds the {limit_mb} MB Telegram upload "
+            "limit and no preview is available. It stays stored on your RepostKit machine.",
+        )
 
     async def send_caption(self, chat_id: int, item: MediaItem) -> bool:
         caption = item.caption.strip()
