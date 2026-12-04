@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from app.config import Config
 from app.database import Repositories
 from app.downloaders import LinkParser
+from app.services.automation import AutomationService
 from app.services.captions import CaptionService
 from app.services.chat_cleanup import ChatCleanupService
 from app.services.diagnostics import DiagnosticsService
@@ -37,6 +38,7 @@ class AppContext:
     diagnostics: DiagnosticsService
     publishing: PublishingService
     chat: ChatCleanupService
+    automation: AutomationService
     presenter: Presenter = field(init=False)
 
     @property

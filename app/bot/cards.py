@@ -32,6 +32,7 @@ from app.database.models import (
     MediaStatus,
     Publication,
     PublicationStatus,
+    PublishSchedule,
 )
 from app.downloaders import PLATFORM_EMOJI, creator_handle, platform_name
 from app.services.captions import VARIABLES
@@ -114,6 +115,7 @@ def card_text(
     note: str | None = None,
     limit: int = CAPTION_LIMIT,
     pub: Publication | None = None,
+    auto_line: str | None = None,
 ) -> str:
     head = header or f"🎬 <b>Video #{item.id}</b>"
     lines = [head]
@@ -133,6 +135,8 @@ def card_text(
     if item.media_status == MediaStatus.QUEUED:
         when = f"⏰ {fmt_local(item.scheduled, tz)}" if item.scheduled_at else "no planned time"
         lines.append(f"<b>Queue:</b> #{item.queue_position} · {when}")
+    if auto_line:
+        lines.append(f"<b>Auto-publish:</b> {auto_line}")
     ig = publication_line(pub, tz)
     if ig:
         lines.append(f"<b>Instagram:</b> {ig}")
@@ -262,10 +266,19 @@ def card_keyboard(
     *,
     ig: bool = False,
     pub: Publication | None = None,
+    sched: PublishSchedule | None = None,
 ) -> InlineKeyboardMarkup:
     kb = InlineKeyboardBuilder()
     s = item.media_status
     _publish_rows(kb, item, ctx, ig, pub)
+    if (
+        ig
+        and s in (MediaStatus.APPROVED, MediaStatus.QUEUED)
+        and not (pub and (pub.is_open or pub.pub_status == PublicationStatus.PUBLISHED))
+    ):
+        from app.bot.automation_views import schedule_rows
+
+        schedule_rows(kb, item, sched, ctx)
     if s == MediaStatus.PENDING_REVIEW:
         kb.row(
             _btn("✅ Approve", "approve", item, ctx), _btn("📅 Add to Queue", "queue", item, ctx)
@@ -433,8 +446,8 @@ def schedule_menu(
         f"{header + chr(10) + chr(10) if header else ''}"
         f"⏰ <b>Plan a posting time</b> · video #{item.id}\n"
         f"Current: {current}\nTime zone: <code>{esc(tz.key)}</code>\n\n"
-        "RepostKit will send you a reminder with the video and caption. "
-        "Publishing itself is manual in V1."
+        "RepostKit will send you a reminder with the video and caption. A reminder never "
+        "publishes anything — use 🤖 Auto-Publish for that."
     )
 
     def b(label: str, opt: str) -> InlineKeyboardButton:

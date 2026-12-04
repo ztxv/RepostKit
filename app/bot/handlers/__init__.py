@@ -9,7 +9,16 @@ from aiogram import Router
 from aiogram.exceptions import TelegramAPIError
 from aiogram.types import CallbackQuery, ErrorEvent
 
-from app.bot.handlers import captions, common, library, media, publish, settings, submit
+from app.bot.handlers import (
+    automation,
+    captions,
+    common,
+    library,
+    media,
+    publish,
+    settings,
+    submit,
+)
 
 log = logging.getLogger(__name__)
 
@@ -34,6 +43,7 @@ def build_router() -> Router:
         captions.router.build(),
         settings.router.build(),
         publish.router.build(),
+        automation.router.build(),
         submit.router.build(),
         _fallback_router(),
     )

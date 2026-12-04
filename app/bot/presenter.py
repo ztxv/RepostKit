@@ -29,6 +29,13 @@ from aiogram.types import (
 )
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
+from app.bot.automation_views import (
+    attention_text,
+    per_item_keyboard,
+    schedule_line,
+    scheduled_text,
+    upcoming_text,
+)
 from app.bot.callbacks import CTX_REVIEW, CTX_VIEW, Act
 from app.bot.cards import (
     card_keyboard,
@@ -43,7 +50,14 @@ from app.bot.cards import (
 from app.bot.miniapp import add_open_row, miniapp_mode
 from app.bot.publishing_views import progress_text, result_view
 from app.context import AppContext
-from app.database.models import Job, MediaItem, MediaStatus, Publication, PublicationStatus
+from app.database.models import (
+    Job,
+    MediaItem,
+    MediaStatus,
+    Publication,
+    PublicationStatus,
+    PublishSchedule,
+)
 from app.downloaders import creator_handle
 from app.services.queue import DeliveryError
 from app.services.settings import NOTIFY, OFF
@@ -176,10 +190,20 @@ class Presenter:
         if ctx == CTX_REVIEW and review is None:
             ctx = CTX_VIEW  # no longer pending: show a normal card
         pub = await self.app.repos.publications.latest_for(item.id)
+        sched = await self.app.repos.schedules.open_for(item.id)
+        auto_line = schedule_line(sched, self.tz, self.app.automation.paused)
         text = card_text(
-            item, tz=self.tz, upload_limit=self.app.upload_limit, header=header, note=note, pub=pub
+            item,
+            tz=self.tz,
+            upload_limit=self.app.upload_limit,
+            header=header,
+            note=note,
+            pub=pub,
+            auto_line=auto_line,
         )
-        kb = card_keyboard(item, ctx, review, ig=self.app.publishing.configured, pub=pub)
+        kb = card_keyboard(
+            item, ctx, review, ig=self.app.publishing.configured, pub=pub, sched=sched
+        )
         if miniapp_mode(self.app):
             kb = add_open_row(self.app, kb, media_id=item.id)
         return text, kb
@@ -648,6 +672,49 @@ class Presenter:
         if pub.chat_id and pub.status_message_id:
             with contextlib.suppress(TelegramAPIError):
                 await self.bot.delete_message(pub.chat_id, pub.status_message_id)
+
+    # ---- AutomationNotifier (V2.4) ------------------------------------------------------
+
+    async def _auto_message(
+        self, key: str, text: str, kb: InlineKeyboardMarkup | None, media_id: int
+    ) -> None:
+        mode = self.mode(key)
+        if mode == OFF:
+            return
+        if kb is not None and miniapp_mode(self.app):
+            kb = add_open_row(self.app, kb, media_id=media_id)
+        for chat_id in self.app.config.owner_ids:
+            try:
+                msg = await self.bot.send_message(
+                    chat_id, text, reply_markup=kb, disable_notification=mode != NOTIFY
+                )
+                await self.tag(msg, "bot", media_id=media_id)
+            except TelegramAPIError as exc:
+                log.warning("Could not deliver automation notice: %s", exc)
+
+    async def auto_scheduled(self, sched: PublishSchedule, item: MediaItem) -> None:
+        await self._auto_message(
+            "notify_auto_scheduled",
+            scheduled_text(item, sched, self.tz),
+            per_item_keyboard(item, sched),
+            item.id,
+        )
+
+    async def auto_upcoming(self, sched: PublishSchedule, item: MediaItem) -> None:
+        await self._auto_message(
+            "notify_auto_upcoming",
+            upcoming_text(item, sched, self.tz),
+            per_item_keyboard(item, sched),
+            item.id,
+        )
+
+    async def auto_attention(self, sched: PublishSchedule, item: MediaItem, text: str) -> None:
+        await self._auto_message(
+            "notify_auto_missed",
+            attention_text(item, sched, text, self.tz),
+            per_item_keyboard(item, sched),
+            item.id,
+        )
 
     async def notify_owners(self, text: str) -> None:
         if not self.app.settings.current.error_notifications:

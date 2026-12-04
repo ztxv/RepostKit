@@ -103,10 +103,11 @@ def progress_text(pub: Publication) -> str:
 def result_view(pub: Publication, tz: ZoneInfo) -> Screen:
     kb = InlineKeyboardBuilder()
     status = pub.pub_status
+    auto = " · 🤖 automatic" if pub.origin == "auto" else ""
     if status == P.PUBLISHED:
         when = fmt_local(from_iso(pub.published_at), tz) if pub.published_at else "just now"
         lines = [
-            f"✅ <b>Published to Instagram</b> · video #{pub.media_id}",
+            f"✅ <b>Published to Instagram</b> · video #{pub.media_id}{auto}",
             f"Account: {esc(pub.account_name or pub.account_id or '—')}",
             f"Published: {when}",
         ]
@@ -118,7 +119,7 @@ def result_view(pub: Publication, tz: ZoneInfo) -> Screen:
         lines.append("The video is now marked as published in your library.")
     elif status == P.UNCERTAIN:
         lines = [
-            f"⚠️ <b>Publication status uncertain</b> · video #{pub.media_id}",
+            f"⚠️ <b>Publication status uncertain</b> · video #{pub.media_id}{auto}",
             "",
             esc(pub.error_message or "The outcome of the publish request is unknown."),
             "",
@@ -132,13 +133,19 @@ def result_view(pub: Publication, tz: ZoneInfo) -> Screen:
         )
     else:
         lines = [
-            f"❌ <b>Publishing failed</b> · video #{pub.media_id}",
+            f"❌ <b>Publishing failed</b> · video #{pub.media_id}{auto}",
             f"Error: {esc(pub.error_message or 'Unknown error')}",
         ]
         if pub.error_code:
             code = pub.error_code + (f"/{pub.error_subcode}" if pub.error_subcode else "")
             lines.append(f"Code: <code>{esc(code)}</code>")
         lines.append("Your video is unchanged in the library/queue.")
+        if pub.origin == "auto":
+            lines.append(
+                "<i>Automatic publications are retried on their own only when nothing could "
+                "have been posted (network hiccups, rate limits); otherwise they wait for you "
+                "in the queue.</i>"
+            )
         kb.row(
             InlineKeyboardButton(text="🔁 Retry", callback_data=Pub(a="retry", id=pub.id).pack()),
             InlineKeyboardButton(

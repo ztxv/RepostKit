@@ -11,3 +11,4 @@ class Input(StatesGroup):
     group_name = State()
     group_tags = State()  # data: group_id | name, prompt_msg
     timezone = State()
+    auto_time = State()  # V2.4 data: media_id, ctx, prompt_msg

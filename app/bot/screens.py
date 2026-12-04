@@ -11,6 +11,7 @@ from app.bot.callbacks import (
     CTX_LIBRARY,
     CTX_QUEUE,
     Act,
+    Auto,
     Cap,
     ChatC,
     FPage,
@@ -33,6 +34,7 @@ from app.downloaders import PLATFORM_NAMES, creator_handle, platform_name
 from app.services.captions import CaptionContext, render_template
 from app.services.diagnostics import ICONS
 from app.services.settings import (
+    AUTOMATION_MODE_LABELS,
     CAPTION_MODE_LABELS,
     COMMON_TIMEZONES,
     INTERFACE_LABELS,
@@ -111,6 +113,7 @@ async def dashboard(app: AppContext) -> Screen:
         f"📤 Published: {counts['MARKED_PUBLISHED']}",
         f"⚠️ Failed jobs: {failed}",
         f"💾 Storage used: {fmt_size(usage.media_total)}",
+        f"🤖 Publishing: {_automation_summary(app)}",
         "",
         "<i>Share or paste a TikTok, Instagram or X link to collect a video.</i>",
     ]
@@ -134,8 +137,9 @@ async def dashboard(app: AppContext) -> Screen:
     )
     kb.row(
         InlineKeyboardButton(text="📲 Instagram", callback_data=Nav(to="ig").pack()),
-        InlineKeyboardButton(text="🧽 Tidy Chat", callback_data=ChatC(a="ask").pack()),
+        InlineKeyboardButton(text="🤖 Automation", callback_data=Auto(a="menu").pack()),
     )
+    kb.row(InlineKeyboardButton(text="🧽 Tidy Chat", callback_data=ChatC(a="ask").pack()))
     kb.row(
         InlineKeyboardButton(text="🩺 Diagnostics", callback_data=Nav(to="diag").pack()),
         InlineKeyboardButton(text="❓ Help", callback_data=Nav(to="help").pack()),
@@ -144,6 +148,14 @@ async def dashboard(app: AppContext) -> Screen:
     if app_btn is not None:
         kb.row(app_btn)
     return "\n".join(lines), kb.as_markup()
+
+
+def _automation_summary(app: AppContext) -> str:
+    s = app.settings.current
+    label = AUTOMATION_MODE_LABELS[s.automation_mode]
+    if s.automation_paused:
+        return f"{label} · ⏸️ automatic publishing paused"
+    return label
 
 
 async def launcher(app: AppContext) -> Screen:
@@ -559,7 +571,10 @@ def settings_screen(app: AppContext) -> Screen:
     kb.row(b("🧹 Auto Cleanup", "ac"), b("🚦 Concurrency", "mcd"))
     kb.row(b("🔔 Notifications", "ntf"), b("🧽 Chat Cleanup", "chat"))
     kb.row(b("💾 Storage", "sto"), b("📲 Instagram", "ig"))
-    kb.row(b("🖥️ Interface", "ui"))
+    kb.row(
+        b("🖥️ Interface", "ui"),
+        InlineKeyboardButton(text="🤖 Automation", callback_data=Auto(a="menu").pack()),
+    )
     kb.row(HOME_BTN)
     return "\n".join(lines), kb.as_markup()
 
