@@ -105,8 +105,10 @@ locked to its platform's extractor. When a platform changes and downloads start 
 ## The Mini App
 
 An optional app that opens inside Telegram, on the same library, queue and settings as
-the bot. It follows Telegram's light or dark theme, uses the native back button and
-haptics, and works from 320 px phones to desktop.
+the bot. Choose one of three looks, **Obsidian**, **Glacier** or **Studio**, each in light,
+dark or system mode ([docs/APPEARANCE.md](docs/APPEARANCE.md)). It tints Telegram's bars
+to match, uses the native back button and haptics, and works from 320 px phones to desktop,
+where a collapsible sidebar replaces the tab bar.
 
 <p align="center">
   <img src="docs/assets/screenshots/library.png" width="200" alt="Library grid with status chips">
@@ -120,13 +122,13 @@ haptics, and works from 320 px phones to desktop.
 
 | Screen | What it does |
 |---|---|
-| **Home** | Real counts, live download progress, the next queued video and any failures. |
+| **Home** | Status, real counts, an Up next countdown (automatic vs reminder), a weekly timeline, the automation panel, live downloads and any failures. |
 | **Add video** | Paste a link or a message. Platforms are detected as you type, and duplicates and unsupported links are flagged before you submit. |
 | **Library** | Grid or list, search, status chips, platform filter, multi-select bulk actions. |
 | **Video** | Playback, **Save Video**, status actions, caption editor, source link, Instagram publishing. |
 | **Queue** | Drag-and-drop ordering and reminder scheduling. |
 | **Activity** | Downloads in progress, failures with retry, and history. |
-| **Settings** | Every preference, the captions manager, storage, accounts and diagnostics. |
+| **Settings** | Appearance (theme collection and mode, with preview), every preference, the captions manager, storage, accounts and diagnostics. |
 
 Telegram only opens Mini Apps over HTTPS, so you need a public address that you control,
 such as a Cloudflare Tunnel, Tailscale Funnel or your own reverse proxy. RepostKit never
@@ -320,6 +322,7 @@ adds a Threads extractor.
 | [Mini App](docs/MINI_APP.md) | Tunnels, BotFather, Save Video, security model, frontend development |
 | [Instagram publishing](docs/INSTAGRAM_PUBLISHING.md) | Meta app, tokens and the publishing state machine |
 | [Publishing automation](docs/PUBLISHING_AUTOMATION.md) | Auto-Publish modes, scheduling, pause, spacing, missed and failed publications |
+| [Appearance](docs/APPEARANCE.md) | Theme collections, tokens, Telegram colours, accessibility rules, adding a theme |
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Errors and fixes, including Save Video |
 | [Architecture](docs/ARCHITECTURE.md) | Code map, pipeline, delivery, adding a platform, schema history |
 | [Roadmap](docs/ROADMAP.md) · [Changelog](CHANGELOG.md) | What's done and what might come next |

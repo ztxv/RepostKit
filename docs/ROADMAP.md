@@ -45,7 +45,7 @@ management, Docker deployment. Manual publishing only.
 - Compatibility previews sized from the source and labelled accurately.
 - Reddit downloading intentionally disabled (links still recognised, like Threads).
 
-## V2.4 — Publishing Automation (this release)
+## V2.4 — Publishing Automation
 
 - Optional, explicitly confirmed automatic publishing: Manual Review (default), Instant
   and Delayed Auto-Publish, decided per link at acceptance and never retroactive.
@@ -53,6 +53,18 @@ management, Docker deployment. Manual publishing only.
 - Global pause/resume (Mini App, classic dashboard, `/pause`, `/resume`), spacing between
   posts, missed-publication policies, bounded safe retries, one publication per account.
 - A database-backed scheduler that reuses the existing publisher and duplicate guards.
+
+## V2.5 — Visual Identity & Design System (this release)
+
+- Three theme collections (Obsidian, Glacier, Studio), each in Light, Dark and System,
+  chosen in Settings → Appearance with a live preview. Saved across devices, with no
+  flash on start.
+- A centralised semantic token system, bundled fonts, and Telegram chrome colours that
+  follow the theme.
+- A collapsible desktop sidebar, a tablet rail and the phone tab bar.
+- A Home dashboard with an Up next countdown, a weekly timeline and an automation panel.
+- Queue, Activity and Settings redesigned. Presentation only: no backend, scheduler or
+  publishing changes.
 
 ## Possible next steps
 

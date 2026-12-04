@@ -67,6 +67,8 @@ flowchart TB
 | `app/web/serialize.py` | Database rows → API JSON (never exposes paths) (V2) |
 | `app/web/devserver.py` | `python -m app devserver`: local-only browser development with a mock Telegram (V2) |
 | `frontend/` | React + TypeScript + Vite source of the Mini App; builds into `app/web/static` (V2) |
+| `frontend/src/styles/tokens.css` | Design tokens: shared scales, per-family materials and type, six palettes (V2.5) |
+| `frontend/src/lib/theme.ts`, `frontend/public/theme-boot.js` | Appearance resolution, caching and pre-paint boot (V2.5) |
 | `app/utils/` | Redaction, safe subprocess runner, logging, time and text helpers |
 
 ## Key decisions
@@ -161,6 +163,28 @@ flowchart LR
   stack synced with Telegram's BackButton, and bottom sheets for actions. Telegram features
   are feature-detected by WebApp version. The build is deterministic and committed, so the
   Python package and Docker image need no Node.
+
+## Appearance (V2.5)
+
+- **Presentation only.** An appearance is two attributes on `<html>`:
+  - `data-family` (`obsidian` | `glacier` | `studio`);
+  - `data-theme` (`light` | `dark`, the resolved scheme).
+
+  Every colour, radius, font and shadow is a CSS custom property in `tokens.css`, layered
+  as `:root`, then family, then family × scheme. Switching re-renders nothing.
+- **Persistence.** The server setting `theme_family` (new) and `theme` (existing: `system`,
+  `light` or `dark`) are stored in the settings table. They go through the same validated
+  `PATCH /api/settings`, and that path cannot reach publishing or the scheduler. A
+  localStorage copy feeds `theme-boot.js`, an external file because the CSP forbids inline
+  scripts, which sets the attributes before first paint.
+- **Telegram.** System mode resolves from Telegram's `colorScheme` and `themeChanged`, then
+  `prefers-color-scheme`. Chrome colours come from the palette's `--chrome-top` and
+  `--chrome-bottom`.
+- **Timeline.** The Home week view (`src/lib/timeline.ts`) is a read-only projection of the
+  queue (automatic publications and reminders) and published videos. It is not a second
+  scheduler.
+
+See [APPEARANCE.md](APPEARANCE.md).
 
 ## Download pipeline
 

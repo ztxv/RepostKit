@@ -2,7 +2,71 @@
 
 All notable changes to RepostKit. Versions follow [semantic versioning](https://semver.org/).
 
-## [2.4.0] — Unreleased
+## [2.5.0] — Unreleased
+
+**Visual Identity & Design System.** This release changes presentation only. Publishing,
+scheduling, downloading and the Instagram service are unchanged, and **changing the
+theme never touches publishing modes, schedules or the automation pause.**
+See [docs/APPEARANCE.md](docs/APPEARANCE.md).
+
+### Added
+- **Three theme collections, each with Light, Dark and System modes:**
+  - **Obsidian** (default), industrial minimalism;
+  - **Glacier**, soft futurism;
+  - **Studio**, editorial minimalism.
+- **Settings → Appearance** with live mini-previews of every collection, a colour-mode
+  switch, Reduce motion and a preview built from real components on sample data.
+- **Persistence and startup:**
+  - The choice is saved on the server (`theme_family` plus the existing `theme`), so it
+    follows you across devices.
+  - A local cache and a small boot script paint it before the app starts, with no flash
+    of the default theme.
+  - System mode follows Telegram, then the device.
+- **Telegram integration.** Header, background and bottom-bar colours are synced to the
+  active theme (feature-detected).
+- **A centralised token system** (`frontend/src/styles/tokens.css`): colours, materials,
+  typography, radii, spacing, layout and motion, all semantic.
+- **Bundled fonts**, no CDN: Geist, Geist Mono, Inter and Newsreader (all OFL-1.1, variable
+  woff2). Numbers use tabular figures, and CJK and emoji fall back to system fonts.
+- **Navigation shell.** The bottom tab bar stays on phones. Tablets get an icon rail.
+  Desktop gets a sidebar with counts and a Collect button, which collapses to the rail
+  (with tooltips) and remembers that per device.
+- **Home dashboard:**
+  - a status header showing Instagram and the publishing mode;
+  - an integrated collect field and a compact metrics strip (real data only);
+  - an **Up next** card with a countdown that tells an *Automatic publication* apart from
+    a *Reminder only*;
+  - a **weekly timeline** built from existing schedules (week navigation; tap a day to
+    list its items);
+  - an automation panel with pause/resume;
+  - an adaptive recent-media strip or grid.
+- **Queue:**
+  - a summary of queued, automatic, reminder and unscheduled items;
+  - rows that state *Auto*, *Reminder* or *Manual review*;
+  - a schedule view grouped into *Needs attention*, *Paused*, each day, and *Not
+    scheduled*.
+- **Activity.** Events are grouped by day, each with an icon and a text tag.
+- **Tests:**
+  - token completeness and WCAG AA contrast for all six appearances;
+  - appearance helpers, the timeline and week maths in a non-UTC zone;
+  - Playwright: switching, persistence, Telegram System mode, explicit override, theme
+    changes not mutating automation, queue or captions, sidebar collapse, rail and tab
+    bar, and 320 px in every collection;
+  - an opt-in visual QA matrix (`E2E_VISUAL=<dir>`) covering six appearances across eight
+    viewport sizes.
+
+### Changed
+- Settings is regrouped: Appearance, Content & schedule, Publishing, Telegram, System and
+  About. Theme and Reduce motion moved into the Appearance page.
+- Library, Video, Queue, Activity and Settings are restyled on the new tokens. Layout,
+  actions and behaviour are unchanged.
+
+### Backend
+- One new setting, `theme_family` (`obsidian` | `glacier` | `studio`, default `obsidian`).
+  It is validated and stored in the existing settings table. No migration.
+- `theme-boot.js` is added to the static whitelist and served with `no-cache`.
+
+## [2.4.0]
 
 **Publishing Automation.** RepostKit can now publish to Instagram on its own, but only
 when you turn that on. **Manual Review stays the default.** Installing, updating,
