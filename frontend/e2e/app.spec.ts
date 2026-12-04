@@ -111,12 +111,16 @@ test("theme follows Telegram and the setting persists", async ({ page }) => {
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   // An explicit choice overrides Telegram's scheme and survives a reload
   // (the mock Telegram client starts light again after reloading).
-  await tab(page, "Settings");
+  const appearance = async () => {
+    await tab(page, "Settings");
+    await visible(page).locator(".cell", { hasText: "Appearance" }).click();
+  };
+  await appearance();
   await visible(page).getByRole("radio", { name: "Dark" }).click();
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-  await tab(page, "Settings");
-  await visible(page).getByRole("radio", { name: "Follow Telegram" }).click();
+  await appearance();
+  await visible(page).getByRole("radio", { name: /^System/ }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
 });
 
