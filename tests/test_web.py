@@ -8,9 +8,11 @@ from __future__ import annotations
 
 import json
 import time
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, urlencode
+from zoneinfo import ZoneInfo
 
 import pytest
 from aiogram.utils.web_app import check_webapp_signature
@@ -660,3 +662,34 @@ async def test_diagnostics_use_honest_categories(env: Env) -> None:
     assert {c["category"] for c in d["checks"]} <= allowed
     assert {p["category"] for p in d["platforms"]} <= allowed
     assert d["overall"] in allowed
+
+
+async def test_timezone_setting_accepts_any_iana_zone_and_reaches_the_app(env: Env) -> None:
+    """V2.3: the Mini App can set the device's zone (also ones outside the short list)."""
+    settings = await (await env.get("/api/settings")).json()
+    assert "America/New_York" in settings["options"]["timezone"]
+    for zone in ("America/New_York", "America/Denver"):  # Denver isn't in the short list
+        res = await env.client.patch("/api/settings", json={"timezone": zone}, headers=env.h())
+        assert res.status == 200 and (await res.json())["values"]["timezone"] == zone
+        boot = await (await env.get("/api/bootstrap")).json()
+        assert boot["settings"]["timezone"] == zone
+        assert env.ctx.app.settings.current.tz.key == zone  # the bot formats with it too
+    for bad in ("UTC-5", "EST5EDT-ish", "Mars/Olympus"):
+        res = await env.client.patch("/api/settings", json={"timezone": bad}, headers=env.h())
+        assert res.status in (400, 422)
+    assert env.ctx.app.settings.current.timezone == "America/Denver"
+
+
+async def test_api_timestamps_stay_utc_whatever_the_display_zone(env: Env) -> None:
+    await env.client.patch("/api/settings", json={"timezone": "America/New_York"}, headers=env.h())
+    item = await env.make_media()
+    await env.post(f"/api/media/{item.id}/action", {"action": "queue"})
+    res = await env.client.put(
+        f"/api/queue/{item.id}/schedule", json={"text": "tomorrow 21:38"}, headers=env.h()
+    )
+    body = await res.json()
+    # Typed in New York time, returned as an unambiguous UTC instant for the client to format.
+    stored = datetime.fromisoformat(body["scheduled_at"])
+    assert stored.utcoffset() == timedelta(0)
+    local = stored.astimezone(ZoneInfo("America/New_York"))
+    assert (local.hour, local.minute) == (21, 38)

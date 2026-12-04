@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   BellRing,
   CalendarClock,
+  Check,
   Clock,
   Copy,
   Cpu,
@@ -12,6 +13,7 @@ import {
   Globe,
   Link2,
   LayoutDashboard,
+  LocateFixed,
   MessageSquareX,
   RefreshCw,
   Send,
@@ -19,10 +21,11 @@ import {
   Trash2,
 } from "lucide-react";
 import { useJobSheet, JobRow } from "../components/jobs";
-import { useConfirm } from "../components/sheet";
+import { SheetFrame, useConfirm } from "../components/sheet";
 import { Button, CategoryPill, Cell, ErrorState, Group, ListSkeleton, PlatformGlyph, Screen, Section, Segmented } from "../components/ui";
 import { errorMessage, post } from "../lib/api";
-import { bytes, connectionTone, dateTime, plural, relative } from "../lib/format";
+import { bytes, connectionTone, dateTime, deviceTimezone, plural, relative, zoneCity, zoneOffset } from "../lib/format";
+import { useNav } from "../lib/nav";
 import { keys, useAccounts, useDiagnostics, useStorage } from "../lib/queries";
 import { useToast } from "../lib/toast";
 import type { Bootstrap } from "../lib/types";
@@ -69,13 +72,71 @@ export function ContentSettings({ enter }: { enter?: string }) {
           <Group label="Captions" foot="Applied to newly collected videos. Manage presets under Captions & hashtags.">
             {c.choice("caption_mode", "Caption for new videos", { icon: FileText })}
           </Group>
-          <Group label="Schedule" foot="Scheduled times and reminders use this timezone, in the bot and in the app.">
-            {c.choice("timezone", "Timezone", { icon: Globe })}
+          <Group label="Schedule" foot="Times in the bot and in this app are shown in this timezone, and reminders use it. Daylight saving time is applied automatically.">
+            <TimezoneCell c={c} />
             {c.toggle("reminders_enabled", "Posting reminders", { icon: CalendarClock, sub: "Message you when a queued video is due" })}
           </Group>
         </>
       )}
     </Screen>
+  );
+}
+
+function zoneLabel(tz: string): string {
+  const off = zoneOffset(tz);
+  return off && tz !== "UTC" ? `${zoneCity(tz)} · ${off}` : zoneCity(tz);
+}
+
+/**
+ * Timezone setting: one tap to use this device's zone (detected by the browser), or pick
+ * one manually. Stored server-side so the bot (Classic dashboard) and the app agree.
+ */
+function TimezoneCell({ c }: { c: ReturnType<typeof useSettingCells> }) {
+  const nav = useNav();
+  const current = String(c.values.timezone ?? "UTC");
+  const device = deviceTimezone();
+  const common = (c.s.data?.options.timezone ?? []) as string[];
+  const zones = [...new Set([...(device ? [device] : []), current, ...common])];
+  const mismatch = !!device && device !== current;
+  const open = () =>
+    nav.openSheet((close) => (
+      <SheetFrame title="Timezone" onClose={close}>
+        <div className="menu" role="radiogroup" aria-label="Timezone">
+          {zones.map((tz) => (
+            <button
+              key={tz}
+              type="button"
+              role="radio"
+              aria-checked={tz === current}
+              className="menu-item radio-item"
+              onClick={() => {
+                close();
+                if (tz !== current) c.set({ timezone: tz }, `Timezone set to ${zoneCity(tz)}`);
+              }}
+            >
+              <span className="grow">
+                {zoneLabel(tz)}
+                <span className="sub">{tz === device ? `This device · ${tz}` : tz}</span>
+              </span>
+              {tz === current && <Check size={20} className="check" />}
+            </button>
+          ))}
+        </div>
+      </SheetFrame>
+    ));
+  return (
+    <>
+      <Cell icon={Globe} title="Timezone" value={zoneLabel(current)} chevron onClick={open} />
+      {mismatch && (
+        <Cell
+          icon={LocateFixed}
+          tone="blue"
+          title="Use this device's timezone"
+          sub={`${zoneLabel(device!)} · detected automatically`}
+          onClick={() => c.set({ timezone: device }, `Timezone set to ${zoneCity(device!)}`)}
+        />
+      )}
+    </>
   );
 }
 
