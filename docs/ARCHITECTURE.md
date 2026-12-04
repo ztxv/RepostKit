@@ -216,6 +216,58 @@ sequenceDiagram
     P-->>B: result → message (notify/silent per preference)
 ```
 
+## Publishing automation (V2.4)
+
+`app/services/automation.py` decides **when** an authorized video may be published.
+Publishing itself is always `PublishingService.start(..., schedule_id=…)`, the same
+pipeline as a manual tap. Full user-facing behaviour:
+[PUBLISHING_AUTOMATION.md](PUBLISHING_AUTOMATION.md).
+
+```mermaid
+stateDiagram-v2
+    [*] --> SCHEDULED: enroll (link accepted in an auto mode)<br/>or schedule a single video
+    SCHEDULED --> PAUSED: pause item
+    PAUSED --> SCHEDULED: resume item
+    SCHEDULED --> CLAIMED: due · atomic claim
+    CLAIMED --> PUBLISHING: publication row created (same transaction)
+    CLAIMED --> SCHEDULED: restart / busy account
+    PUBLISHING --> PUBLISHED
+    PUBLISHING --> UNCERTAIN: ambiguous (reconcile, never retried)
+    PUBLISHING --> SCHEDULED: safe failure, attempts < 3
+    PUBLISHING --> FAILED: retries exhausted / invalid
+    PUBLISHING --> HELD: auth rejected
+    SCHEDULED --> HELD: missed (policy hold) · Instagram unavailable
+    SCHEDULED --> CANCELED: cancel · missed (policy cancel) · left the queue
+    HELD --> SCHEDULED: reschedule
+    FAILED --> SCHEDULED: reschedule
+```
+
+How it works:
+- **Enrollment.** `DownloadService.submit` asks `enrollment_for_new_link()` and stores the
+  answer as JSON in `jobs.auto_publish`. Nothing is enrolled later from settings: when the
+  video is ready, `enroll(job, item)` reads only the job's decision.
+- **Invariants.** These are enforced in the repositories, inside transactions:
+  - at most one open schedule per video (a partial unique index);
+  - a schedule only lives while its video is `QUEUED` (`MediaRepository.transition`
+    cancels it when the video leaves);
+  - one running publication per account (`AccountBusy`, for manual publications too);
+  - a manual publication cancels the video's pending schedule;
+  - an automatic publication requires its schedule to still be `CLAIMED`
+    (`ScheduleSuperseded`), so a reschedule or cancel that wins the race always takes
+    effect.
+- **Worker.** `run_forever()` ticks every 30 s or when poked. Each tick:
+  1. settles finished publications;
+  2. sends upcoming notices (claimed once);
+  3. stops here if automation is paused;
+  4. holds due items if Instagram is unavailable;
+  5. applies the missed policy to items first seen more than 15 min late;
+  6. starts at most one publication, respecting spacing. The spacing anchor is the latest
+     non-failed publication (manual or automatic) and the last scheduled slot; overdue
+     backlogs get at least 5 min between posts.
+- **Restarts.** `recover()` releases `CLAIMED` schedules that have no publication.
+  Publications interrupted before `media_publish` come back as `INTERRUPTED` and return to
+  their schedule, so the missed policy applies.
+
 ## X / Twitter adapter
 
 `app/downloaders/x.py` normalises every supported form to
@@ -304,6 +356,7 @@ transaction at startup and are tracked with `PRAGMA user_version`; never edit ol
 | 1 | 1.0 | Initial schema |
 | 2 | 1.1 | `media_items.media_count`; `publications` (+ partial unique index for open publications); `chat_messages`. Additive only. |
 | 3 | 2.2 | `media_items.community` (e.g. the subreddit). Additive; existing rows keep `NULL`. |
+| 4 | 2.4 | `publish_schedules` (+ partial unique index: one open schedule per video); `jobs.auto_publish`; `publications.origin`, `schedule_id`, `error_kind`. Additive; nothing is enrolled. |
 
 V2.0 adds **no migration**; V2.2's `video_save_method` preference likewise lives in the
 `settings` table. New preferences (interface mode, theme, reduced motion,

@@ -133,6 +133,10 @@ Follow [INSTAGRAM_PUBLISHING.md](INSTAGRAM_PUBLISHING.md) to create a Meta app a
 access token, then add `INSTAGRAM_ACCESS_TOKEN` and `INSTAGRAM_USER_ID` to `.env` and
 restart. Without them, everything else works as before.
 
+Publishing automation (V2.4) stays **off** after setup. Enable it yourself later, if you
+want it, in the Mini App (*Settings → Publishing automation*) or with `/automation`. See
+[PUBLISHING_AUTOMATION.md](PUBLISHING_AUTOMATION.md).
+
 ## 10. First live end-to-end test
 
 1. `python -m app check` → every line ✔ (FFmpeg lines may show `!` if not installed).
@@ -200,6 +204,10 @@ docker compose build --pull && docker compose up -d
 The database upgrades itself on first start (V1.1 adds new tables/columns only; existing
 videos, queue, captions and settings are kept). Make a copy of `DATA_DIR` first if you like
 — with the bot stopped, copy the whole folder.
+
+**Upgrading to V2.4:** migration 4 runs automatically on first start. It only adds tables
+and columns, and nothing is enrolled for automatic publishing. The mode stays **Manual
+Review** until you change it.
 
 **Upgrading to V2.0:** there is no database migration, and the bot keeps its classic
 interface. The optional Mini App stays off until you enable it. See

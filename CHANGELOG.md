@@ -2,6 +2,102 @@
 
 All notable changes to RepostKit. Versions follow [semantic versioning](https://semver.org/).
 
+## [2.4.0] — Unreleased
+
+**Publishing Automation.** RepostKit can now publish to Instagram on its own, but only
+when you turn that on. **Manual Review stays the default.** Installing, updating,
+migrating or restarting never enables anything.
+See [docs/PUBLISHING_AUTOMATION.md](docs/PUBLISHING_AUTOMATION.md).
+
+### Added
+- **Publishing modes.**
+  - **Manual Review** is the default and is unchanged.
+  - **Instant Auto-Publish** publishes as soon as processing finishes.
+  - **Delayed Auto-Publish** waits 5/15/30 min, 1/2/6/12 h, 1/2/7 days, or a custom delay
+    from 1 minute to 30 days, counted from processing completion.
+  - Enabling a mode requires an explicit confirmation. It shows the account, delay,
+    spacing, caption behaviour and missed-publication rule, plus an authorization
+    statement.
+  - The decision is made once, when a link is accepted, and stored with the download.
+    Nothing already in the library is ever enrolled.
+- **Individual automatic scheduling, in any mode.** Use presets, an exact date and time,
+  or typed text in the classic bot. A confirmation shows the account, local time and
+  caption. **Reminders stay separate and never publish.**
+- **Queue integration.** Automatic items show a status pill (*Auto-Publish scheduled*,
+  *Paused*, *Publishing*, *Needs attention*…), their local time and a countdown. Actions:
+  Edit Caption, Reschedule, Publish Now, Pause/Resume, Cancel (keeps the video and
+  caption), Return to Manual Review, View Video. Items that are already publishing say
+  they can no longer be canceled.
+- **Global pause/resume.** Available in the Mini App, the classic dashboard and the new
+  `/pause` and `/resume` commands. It persists across restarts, and it doesn't affect
+  downloads or manual publishing. Resuming reports overdue items.
+- **Space Out Automatic Posts.** Choose Off, 5/15/30 min, 1/2/6/12/24 h, or a custom value
+  of up to 7 days. Manual publications count toward the gap.
+- **Caption behaviour** for automatic posts: the video's default caption, a specific
+  preset, a random preset, attribution only, or no caption. It is rendered once and stays
+  editable until publishing. A deleted preset falls back to the default caption.
+- **Missed-publication rule.** *Hold for review* (default), *Publish when available* (one
+  at a time, at least 5 minutes apart), or *Cancel*. A 15-minute grace period applies.
+- **Notifications.**
+  - New: *automatic publication scheduled*, *upcoming* (off/5/15/30/60 min before) and
+    *missed or held*.
+  - Unchanged: success (with the Reel link) and failure.
+  - Each is sent once.
+- **Mini App.**
+  - *Settings → Publishing automation*: mode cards, status, master pause, preferences.
+  - A paused banner with Resume on Home and the Queue.
+  - **Next automatic publication** on Home.
+  - An automatic-publication card and actions on the video page.
+- **Classic dashboard.**
+  - `/automation` (`/auto`) with mode, pause, preferences and the scheduled list.
+  - 🤖 **Auto-Publish…** on video cards.
+  - Publishing status on the dashboard.
+- **Diagnostics.** They now cover:
+  - the publishing mode, the scheduler's health and the last automatic publication;
+  - the open schedules (in the exported report);
+  - manual vs automatic origin for each publication.
+- **API.** All routes need a session:
+  - `GET /api/automation`;
+  - `PUT /api/automation/mode`;
+  - `POST /api/automation/pause|resume`;
+  - `POST /api/media/{id}/auto-schedule` (with `preview`);
+  - `PUT|DELETE /api/schedules/{id}`;
+  - `POST /api/schedules/{id}/pause|resume`.
+- **Dev server.** `--simulate-instagram` adds an offline simulated account, used by the
+  Playwright suite. It never contacts Meta.
+- **Tests.**
+  - 52 new Python tests, run against scripted fakes and a deterministic clock. They cover:
+    - defaults, confirmation and no retro-enrollment;
+    - delays, captions and presets;
+    - reminders vs publishing;
+    - reschedule/cancel races and pause;
+    - missed policies, spacing and account concurrency;
+    - ambiguous outcomes, bounded retries, auth holds and restart recovery;
+    - retention, DST, API auth and validation;
+    - the classic commands.
+  - 3 Playwright tests, including mobile, light/dark and 320px.
+
+### Changed
+- **One publication per Instagram account at a time**, manual or automatic. A manual
+  publish while another is running is refused with a clear message, instead of running
+  both.
+- Videos with an open automatic schedule or publication are excluded from retention
+  cleanup.
+- Leaving the queue cancels a pending automatic schedule. The video and its caption are
+  kept. This covers unqueue, mark published, *Move to end* and manual publishing.
+- A queued video can be returned to manual review (*Queued → Pending review*).
+- Calendar times are built in a DST-safe way. A time skipped by the spring-forward change
+  moves forward; a time repeated in the fall-back hour uses the first occurrence.
+- Publication rows record their origin (`manual`/`auto`), the schedule and the error
+  category.
+
+### Database
+- Migration 4 (forward-only, non-destructive):
+  - adds `publish_schedules`;
+  - adds `jobs.auto_publish`;
+  - adds `publications.origin`, `schedule_id` and `error_kind`.
+- Existing data is untouched and nothing is enrolled.
+
 ## [2.3.0] — Unreleased
 
 **Stability & Quality of Life.** A focused update: correct local times, tidier Activity,

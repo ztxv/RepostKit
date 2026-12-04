@@ -37,7 +37,7 @@ management, Docker deployment. Manual publishing only.
 - Platform consistency across both interfaces; contributor docs, security policy and
   issue templates.
 
-## V2.3 — Stability & Quality of Life (this release)
+## V2.3 — Stability & Quality of Life
 
 - Times shown in your local timezone, with a timezone picker that can use the device's
   zone. Daylight saving time is handled automatically.
@@ -45,11 +45,18 @@ management, Docker deployment. Manual publishing only.
 - Compatibility previews sized from the source and labelled accurately.
 - Reddit downloading intentionally disabled (links still recognised, like Threads).
 
+## V2.4 — Publishing Automation (this release)
+
+- Optional, explicitly confirmed automatic publishing: Manual Review (default), Instant
+  and Delayed Auto-Publish, decided per link at acceptance and never retroactive.
+- Individual automatic scheduling in any mode, kept separate from reminders.
+- Global pause/resume (Mini App, classic dashboard, `/pause`, `/resume`), spacing between
+  posts, missed-publication policies, bounded safe retries, one publication per account.
+- A database-backed scheduler that reuses the existing publisher and duplicate guards.
+
 ## Possible next steps
 
-- **Unattended publishing at the scheduled time** — only as an explicitly enabled
-  setting, reusing the V1.1 state machine and duplicate guards. Until then, scheduled times
-  are reminders.
+- Multiple Instagram accounts with per-account automation.
 - Optional in-app token refresh for Instagram Login tokens.
 - Cover image / thumbnail offset and collaborators for Reels.
 - Additional adapters: YouTube Shorts; Threads once yt-dlp supports it (no code change

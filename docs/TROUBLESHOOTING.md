@@ -76,6 +76,21 @@ deleted automatically; **✖️ Dismiss** hides a failure.
 | Can't discard / mark as published | The video has an open or uncertain publication. Resolve it first. |
 | Instagram Login type warning | Meta documents local-file uploads only for Facebook Login; see INSTAGRAM_PUBLISHING §1. |
 
+## Publishing automation
+
+| Symptom | Fix |
+|---|---|
+| Can't turn on Instant/Delayed Auto-Publish | Instagram must be configured and its token accepted. Check `/instagram`. The confirmation box must be ticked. |
+| A video I sent didn't publish automatically | Only links sent **after** enabling a mode are enrolled. Check the mode at the moment you sent it (Activity log). Schedule it individually with **Automatically publish**. |
+| Nothing publishes at the scheduled time | Is automation paused (`/resume`)? Is RepostKit running? Times are checked every 30 s; spacing or another publication in progress can delay it. The queue shows the actual time. |
+| *Needs attention — missed* | It was due more than 15 min ago while RepostKit was off or paused. Reschedule, publish now or cancel, or change the missed-publication rule. |
+| *Needs attention — token rejected* | Renew the Instagram token, restart, **🔄 Check Connection**, then reschedule the held items. |
+| *Publishing kept failing* | Three safe attempts failed (network or Meta errors). Check `/health` and the publication error, then reschedule or publish manually. |
+| *Instagram didn't confirm…* (uncertain) | Never retried automatically. Use **🔎 Check Status** on the publication, as for manual publishing. |
+| "Another video is being published to this Instagram account" | Only one publication runs per account. Wait for it to finish. |
+| Can't cancel | Publishing has started. Instagram can't undo it; wait for the result. |
+| Time is an hour off around a DST change | Times follow the time zone in *Settings → Content & schedule*. A skipped time (02:30 on spring-forward) runs at 03:30. |
+
 ## Notifications and chat cleanup
 
 - No sound for "download started"? That is the default (🔕 Silent). Change it in
@@ -90,6 +105,7 @@ deleted automatically; **✖️ Dismiss** hides a failure.
 
 ## Reminders
 
+- Reminders only message you. They never publish (see *Publishing automation* above).
 - Check **⚙️ Settings → Posting reminders: On** and the **time zone**.
 - Reminders for times that passed while RepostKit was off are sent at the next start.
 - A reminder is sent once per planned time; rescheduling re-arms it.

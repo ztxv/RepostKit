@@ -23,13 +23,13 @@ It is optional. With the Mini App disabled (the default), RepostKit behaves exac
 
 | Screen | What it does |
 | --- | --- |
-| **Home** | Real counts (to review, approved, queued, published), active downloads with real progress, the next queued video, recent videos, failed downloads and system status. A guided start when the library is empty. |
+| **Home** | Real counts (to review, approved, queued, published), active downloads with real progress, the next queued video, recent videos, failed downloads and system status. A guided start when the library is empty. When publishing automation is in use: the next automatic publication, and a banner with **Resume** while it's paused. |
 | **Add video** | Paste a link or a whole message. The platform is detected as you type, and duplicates and links that are already downloading are flagged. Collection runs in the background and survives closing the app. |
 | **Library** | Grid or list (remembered), search by creator, caption or `#id`, status chips with counts, platform filter, newest/oldest first, incremental loading. Long-press or **Select** for bulk approve, queue, reject or discard (confirmation required). |
 | **Video** | Native playback of the original, or of the preview when the original can't play in a WebView: a smaller copy when the original is over Telegram's limit, or an H.264 copy when its format (e.g. HEVC or VP9) doesn't play everywhere. Each is labelled as such. **Save Video** (sent to your Telegram chat, see below), status actions, caption editor with presets, hashtags and the original caption, copy, **Download File**, open the source, scheduling, and Instagram publishing when it is configured. |
-| **Queue** | Drag-and-drop or up/down/top/end reordering (saved on the server, rolled back if it fails), reminder scheduling in your timezone, and an upcoming-by-day view. Nothing is ever posted automatically. |
+| **Queue** | Drag-and-drop or up/down/top/end reordering (saved on the server, rolled back if it fails), reminder scheduling in your timezone, and an upcoming-by-day view. **Schedule…** asks whether you want a reminder (never posts) or automatic publication. Automatic items show their status, local time and countdown, with Edit Caption, Reschedule, Publish Now, Pause, Cancel and Return to Manual Review. |
 | **Activity** | Downloads in progress, failures with a plain-language reason, retry, "download anyway" for duplicates, technical details behind a disclosure, and the event history. Dismiss a failure or history entry with its ✕, mark every failure as read with **Dismiss all**, or **Clear history** (asks first). Dismissing and clearing never touch videos, captions, favourites, the queue, publications or downloads in progress. |
-| **Settings** | Appearance (theme, reduced motion, interface mode), downloads, captions and hashtags (with live preview), content and timezone, notifications, chat tidiness, storage and retention, accounts, and diagnostics. Every option maps to a setting the bot also uses. |
+| **Settings** | Appearance (theme, reduced motion, interface mode), **Publishing automation** (mode, pause, delay, spacing, caption, missed rule and heads-up; see [PUBLISHING_AUTOMATION.md](PUBLISHING_AUTOMATION.md)), downloads, captions and hashtags (with live preview), content and timezone, notifications, chat tidiness, storage and retention, accounts, and diagnostics. Every option maps to a setting the bot also uses. |
 
 The design follows Telegram's light/dark scheme unless you pick one, respects safe areas,
 uses Telegram's native back button and haptics, and works from 320 px phones up to desktop
@@ -268,6 +268,8 @@ signed with the fake token and verified the same way.
 ```bash
 # Backend with demo data (no Telegram, fake token, ./data-dev — never your real data):
 python -m app devserver --seed            # http://127.0.0.1:8090/
+python -m app devserver --seed --simulate-instagram   # + an offline simulated Instagram
+                                          # account, to try publishing automation
 
 # Frontend with hot reload, proxying /api to the dev server:
 cd frontend
