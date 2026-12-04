@@ -37,7 +37,7 @@ redacted) with whoever is helping you.
 | Symptom | Meaning / fix |
 |---|---|
 | "Video downloading from Reddit is not currently supported by RepostKit." | Expected since V2.3. Reddit downloading was intentionally disabled; links are recognised but not collected, and nothing is recorded as a failure. If the post links to a TikTok, Instagram or X video, send that link instead. |
-| Old failed Reddit downloads in Activity | Left over from V2.2. Open **Activity → Needs attention** and dismiss them. Your videos are not affected. |
+| Old failed Reddit downloads in Activity | Left over from V2.2. Open **Activity → Needs attention** and tap ✕ on each, or **Dismiss all**. **Clear history** also hides old entries. Your videos are not affected. |
 
 ## Threads
 

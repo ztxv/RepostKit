@@ -186,6 +186,10 @@ class DownloadService:
             await self.repos.jobs.update(job_id, status=JobStatus.DISMISSED)
         return True
 
+    async def dismiss_all(self) -> int:
+        """Dismiss every failed/duplicate job (the "unread" failures), in one step."""
+        return await self.repos.jobs.dismiss_finished()
+
     async def resume_interrupted(self) -> int:
         """Restart jobs that were mid-flight when the app stopped (bounded)."""
         self.storage.cleanup_temp(active_job_ids=set())

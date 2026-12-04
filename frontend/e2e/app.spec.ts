@@ -280,3 +280,33 @@ test("library filters by Reddit and shows the subreddit", async ({ page }) => {
   await expect(visible(page).getByRole("heading", { name: "u/clipmaker42" })).toBeVisible();
   await expect(visible(page).getByText("r/aww")).toBeVisible();
 });
+
+// ---- V2.3 -------------------------------------------------------------------------------
+
+test("timezone picker lists real zones and saves the choice", async ({ page }) => {
+  await open(page);
+  await tab(page, "Settings");
+  await visible(page).locator(".cell", { hasText: "Content & schedule" }).click();
+  await visible(page).locator(".cell", { hasText: /^Timezone/ }).click();
+  const group = page.getByRole("radiogroup", { name: "Timezone" });
+  await group.getByRole("radio", { name: /New York/ }).click();
+  await expect(visible(page).locator(".cell", { hasText: /^Timezone/ })).toContainText("New York");
+});
+
+test("Reddit links are recognised but not collectable", async ({ page }) => {
+  await open(page);
+  await visible(page).getByRole("button", { name: "Add a video link" }).click();
+  await page.locator("#add-text").fill("https://www.reddit.com/r/videos/comments/6rrwyj/x/");
+  await expect(page.locator(".sheet").getByText("not currently supported by RepostKit")).toBeVisible();
+  await expect(page.locator(".sheet").getByRole("button", { name: "Collect video" })).toBeDisabled();
+});
+
+// Mutates the shared dev-server data, so it runs last.
+test("a failed download can be dismissed and the badge clears", async ({ page }) => {
+  await open(page);
+  await expect(page.locator(".tab", { hasText: "Activity" }).locator(".tab-badge")).toHaveText("1");
+  await tab(page, "Activity");
+  await visible(page).getByRole("button", { name: "Dismiss Instagram download" }).click();
+  await expect(visible(page).getByText("Needs attention")).toHaveCount(0);
+  await expect(page.locator(".tab", { hasText: "Activity" }).locator(".tab-badge.error")).toHaveCount(0);
+});

@@ -326,7 +326,7 @@ async def history(app: AppContext, page: int = 0) -> Screen:
 
 async def activity(app: AppContext) -> Screen:
     tz = app.settings.current.tz
-    events = await app.repos.events.recent(20)
+    events = await app.repos.events.recent(20, after=app.settings.current.activity_cleared_at)
     lines = ["🧾 <b>Activity Log</b> (latest 20)", ""]
     if not events:
         lines.append("<i>No activity yet.</i>")
