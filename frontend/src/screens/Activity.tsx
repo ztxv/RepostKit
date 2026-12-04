@@ -1,12 +1,13 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Activity as ActivityIcon, CheckCheck, CircleAlert, Download, Eraser, History, Info, Plus, X } from "lucide-react";
+import { Activity as ActivityIcon, CheckCheck, Download, Eraser, History, Plus, X } from "lucide-react";
 import { useState } from "react";
 import { useAddVideo } from "../components/AddVideo";
 import { JobRow, useJobSheet } from "../components/jobs";
 import { useConfirm } from "../components/sheet";
 import { Button, EmptyState, ErrorState, IconButton, ListSkeleton, Screen, Section, Segmented } from "../components/ui";
 import { del, errorMessage, get, post } from "../lib/api";
-import { dateTime, plural, relative } from "../lib/format";
+import { eventMeta } from "../components/events";
+import { dateTime, dayKey, dayLabel, plural, relative, timeOnly } from "../lib/format";
 import { useNav } from "../lib/nav";
 import { keys, useActivity } from "../lib/queries";
 import { useToast } from "../lib/toast";
@@ -217,30 +218,46 @@ function Events({ first }: { first: ActivityData }) {
   return (
     <>
       <Section>
-        <div className="card" style={{ padding: "0 14px" }}>
-          {events.map((e) => (
-            <div className="event has-dismiss" key={e.id}>
-              <button
-                type="button"
-                className="event-main"
-                disabled={!e.media_id && !e.job_id}
-                onClick={() => {
-                  if (e.media_id) nav.push({ name: "media", id: e.media_id });
-                  else if (e.job_id) openJob(e.job_id);
-                }}
-              >
-                <span className={`event-ico${e.level === "error" ? " error" : ""}`}>{e.level === "error" ? <CircleAlert size={16} /> : <Info size={16} />}</span>
-                <span className="grow">
-                  <span style={{ display: "block", fontSize: 14 }}>{e.message}</span>
-                  <span className="faint tiny" title={dateTime(e.created_at)}>
-                    {relative(e.created_at)}
-                  </span>
-                </span>
-              </button>
-              <IconButton icon={X} size="sm" label="Dismiss entry" className="row-dismiss" onClick={() => void dismiss(e.id)} />
+        {groupByDay(events).map(([day, list]) => (
+          <div key={day} className="feed-day">
+            <h3 className="day-head">
+              {day}
+              <span className="count num">{list.length}</span>
+            </h3>
+            <div className="card feed" style={{ padding: "0 14px" }}>
+              {list.map((e) => {
+                const m = eventMeta(e.kind, e.level);
+                return (
+                  <div className="event has-dismiss" key={e.id}>
+                    <button
+                      type="button"
+                      className="event-main"
+                      disabled={!e.media_id && !e.job_id}
+                      onClick={() => {
+                        if (e.media_id) nav.push({ name: "media", id: e.media_id });
+                        else if (e.job_id) openJob(e.job_id);
+                      }}
+                    >
+                      <span className={`event-ico ${m.tone}`}>
+                        <m.icon size={16} aria-hidden />
+                      </span>
+                      <span className="grow" style={{ minWidth: 0 }}>
+                        <span className="event-msg">{e.message}</span>
+                        <span className="event-meta">
+                          <span className={`event-tag ${m.tone}`}>{m.tag}</span>
+                          <span className="time" title={dateTime(e.created_at)}>
+                            {timeOnly(e.created_at)} · {relative(e.created_at)}
+                          </span>
+                        </span>
+                      </span>
+                    </button>
+                    <IconButton icon={X} size="sm" label="Dismiss entry" className="row-dismiss" onClick={() => void dismiss(e.id)} />
+                  </div>
+                );
+              })}
             </div>
-          ))}
-        </div>
+          </div>
+        ))}
         {hasMore && (
           <div className="row" style={{ justifyContent: "center", padding: 16 }}>
             <Button
@@ -274,4 +291,18 @@ function Events({ first }: { first: ActivityData }) {
       />
     </>
   );
+}
+
+/** Events (newest first) grouped under "Today" / dated headings, order preserved. */
+function groupByDay(events: EventItem[]): [string, EventItem[]][] {
+  const out: [string, EventItem[]][] = [];
+  let last = "";
+  for (const e of events) {
+    const k = dayKey(e.created_at);
+    if (k !== last || !out.length) {
+      out.push([dayLabel(e.created_at), [e]]);
+      last = k;
+    } else out[out.length - 1][1].push(e);
+  }
+  return out;
 }
