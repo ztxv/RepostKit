@@ -8,6 +8,7 @@ from app.database.repositories import (
     MediaRepository,
     PresetRepository,
     PublicationRepository,
+    ScheduleRepository,
     SettingsRepository,
 )
 
@@ -25,6 +26,7 @@ class Repositories:
         self.events = EventRepository(db)
         self.publications = PublicationRepository(db)
         self.messages = ChatMessageRepository(db)
+        self.schedules = ScheduleRepository(db)
 
 
 __all__ = [

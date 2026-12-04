@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Ban,
+  Bot,
   CalendarClock,
   Check,
   ClipboardCopy,
@@ -22,11 +23,11 @@ import {
   VideoOff,
 } from "lucide-react";
 import { useState } from "react";
+import { AutoCard, useAutoActions, useAutoSchedule, useScheduleChooser } from "../components/autopublish";
 import { useCaptionEditor } from "../components/caption";
 import { VideoPlayer } from "../components/media";
 import { PublicationCard, usePublishSheet } from "../components/publish";
 import { downloadVideoFile, SaveVideo } from "../components/save";
-import { useSchedule } from "../components/schedule";
 import { useConfirm, useMenu, type MenuItemSpec } from "../components/sheet";
 import { Button, ErrorState, IconButton, LazyImg, PlatformGlyph, Screen, Section, Sk, StatusPill } from "../components/ui";
 import { errorMessage, post } from "../lib/api";
@@ -49,6 +50,7 @@ const ACTION_TEXT: Record<Action, { label: string; done: string; icon: typeof Ch
   discard: { label: "Discard", done: "Discarded — files deleted", icon: Trash2 },
   save: { label: "Save", done: "Saved", icon: Star },
   unsave: { label: "Unsave", done: "Removed from saved", icon: Star },
+  to_review: { label: "Return to manual review", done: "Back in manual review", icon: Undo2 },
 };
 
 export function MediaDetail({ id, boot, enter }: { id: number; boot: Bootstrap; enter?: string }) {
@@ -63,7 +65,9 @@ export function MediaDetail({ id, boot, enter }: { id: number; boot: Bootstrap; 
   const toast = useToast();
   const confirm = useConfirm();
   const qc = useQueryClient();
-  const schedule = useSchedule();
+  const chooser = useScheduleChooser();
+  const autoSchedule = useAutoSchedule();
+  const autoActions = useAutoActions(boot.settings.timezone);
   const publish = usePublishSheet();
   const [pending, setPending] = useState<Action | null>(null);
 
@@ -151,7 +155,7 @@ export function MediaDetail({ id, boot, enter }: { id: number; boot: Bootstrap; 
         ...(d.source_id_is_x_post && (d.media_count ?? 0) > 1
           ? Array.from({ length: Math.min((d.media_count ?? 0) - 1, 4) }, (_, i) => ({ label: `Collect video ${i + 2} of this post`, icon: Plus, onSelect: () => collectMore.mutate(i + 2) }))
           : []),
-        ...(["unmark_published", "skip", "unqueue", "restore"] as Action[])
+        ...(["unmark_published", "skip", "unqueue", "to_review", "restore"] as Action[])
           .filter((a) => d.actions.includes(a))
           .map((a) => ({ label: ACTION_TEXT[a].label, icon: ACTION_TEXT[a].icon, onSelect: () => run(a) })),
         { label: "Discard video", sub: "Delete files, keep the record", icon: Trash2, danger: true, onSelect: () => run("discard"), hidden: !d.actions.includes("discard") },
@@ -220,8 +224,9 @@ export function MediaDetail({ id, boot, enter }: { id: number; boot: Bootstrap; 
                 {d.queue_position != null && <span className="pill queued">#{d.queue_position} in queue</span>}
                 <span className="faint small">#{d.id}</span>
               </div>
-              {d.status === "QUEUED" && (
-                <button type="button" className="card next-up" style={{ marginTop: 12 }} onClick={() => schedule(d.id, d.scheduled_at, boot.settings.timezone)}>
+              {d.auto?.is_open && <AutoCard auto={d.auto} onOpen={() => menu("Automatic publication", autoActions(d))} />}
+              {d.status === "QUEUED" && !(d.auto?.is_open && !d.scheduled_at) && (
+                <button type="button" className="card next-up" style={{ marginTop: 12 }} onClick={() => chooser(d, boot.settings.timezone, d.can_auto_schedule && !d.auto?.is_open)}>
                   <span className="stat-ico" style={{ background: "var(--accent-soft)", color: "var(--accent-text)", width: 38, height: 38, borderRadius: 11 }}>
                     <CalendarClock size={19} />
                   </span>
@@ -230,7 +235,7 @@ export function MediaDetail({ id, boot, enter }: { id: number; boot: Bootstrap; 
                       {d.scheduled_at ? dateTime(d.scheduled_at) : "Not scheduled"}
                     </span>
                     <span className="muted small">
-                      {d.scheduled_at ? (d.reminded_at ? "Reminder sent" : `Reminder ${relative(d.scheduled_at)}`) : "Tap to set a posting reminder"}
+                      {d.scheduled_at ? (d.reminded_at ? "Reminder sent" : `Reminder ${relative(d.scheduled_at)}`) : d.can_auto_schedule && !d.auto?.is_open ? "Tap to set a reminder or schedule automatic publication" : "Tap to set a posting reminder"}
                     </span>
                   </span>
                   <Pencil size={16} className="faint" />
@@ -238,7 +243,7 @@ export function MediaDetail({ id, boot, enter }: { id: number; boot: Bootstrap; 
               )}
             </Section>
 
-            <PrimaryActions d={d} pending={pending} run={run} onPublish={() => publish(d.id)} />
+            <PrimaryActions d={d} pending={pending} run={run} onPublish={() => publish(d.id)} onAuto={() => autoSchedule(d.id, null, boot.settings.timezone)} />
 
             {d.publishing_open && (
               <div className="section">
@@ -317,7 +322,7 @@ function KV({ k, v }: { k: string; v: string }) {
 }
 
 /** The 1–3 actions that matter most for the video's current status. */
-function PrimaryActions({ d, pending, run, onPublish }: { d: Detail; pending: Action | null; run: (a: Action) => void; onPublish: () => void }) {
+function PrimaryActions({ d, pending, run, onPublish, onAuto }: { d: Detail; pending: Action | null; run: (a: Action) => void; onPublish: () => void; onAuto: () => void }) {
   const has = (a: Action) => d.actions.includes(a);
   const btn = (a: Action, variant: "primary" | "secondary" | "tonal" | "danger" = "secondary", label?: string) =>
     has(a) ? (
@@ -353,6 +358,11 @@ function PrimaryActions({ d, pending, run, onPublish }: { d: Detail; pending: Ac
       {d.can_publish && (
         <Button variant="tonal" block icon={Send} style={{ marginTop: 8 }} onClick={onPublish}>
           Publish to Instagram…
+        </Button>
+      )}
+      {d.can_auto_schedule && !d.auto?.is_open && (
+        <Button variant="secondary" block icon={Bot} style={{ marginTop: 8 }} onClick={onAuto}>
+          Publish automatically later…
         </Button>
       )}
     </div>

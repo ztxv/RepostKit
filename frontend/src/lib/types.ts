@@ -19,7 +19,8 @@ export type Action =
   | "unmark_published"
   | "discard"
   | "save"
-  | "unsave";
+  | "unsave"
+  | "to_review";
 
 export interface MediaSummary {
   id: number;
@@ -59,6 +60,95 @@ export interface Publication {
   created_at: string;
   updated_at: string;
   is_open: boolean;
+  /** "manual" (a tap) or "auto" (the V2.4 scheduler). */
+  origin?: string;
+}
+
+/** Queue-card status shared with the classic dashboard (V2.4). */
+export type AutoDisplay = "manual" | "reminder" | "scheduled" | "paused" | "publishing" | "published" | "failed" | "attention";
+
+/** An automatic publication schedule (V2.4). */
+export interface AutoSchedule {
+  id: number;
+  status: string;
+  display: AutoDisplay;
+  display_label: string;
+  origin: "instant" | "delayed" | "individual";
+  scheduled_at: string;
+  requested_at: string | null;
+  account_name: string | null;
+  caption_source: string | null;
+  attempts: number;
+  hold_reason: string | null;
+  attention: string | null;
+  is_open: boolean;
+  can_cancel: boolean;
+  can_reschedule: boolean;
+  can_pause: boolean;
+  can_resume: boolean;
+  irreversible: boolean;
+  publication_id: number | null;
+}
+
+export interface AutomationStatus {
+  mode: "manual" | "instant" | "delayed";
+  mode_label: string;
+  state: "manual" | "active" | "paused" | "instagram_unavailable";
+  paused: boolean;
+  enabled_at: string | null;
+  account_name: string | null;
+  instagram_configured: boolean;
+  connection_state: string;
+  scheduled: number;
+  paused_items: number;
+  attention: number;
+  publishing: number;
+  overdue: number;
+  next: { schedule_id: number; media_id: number; at: string } | null;
+  last_auto: { status: string; media_id: number; at: string; permalink: string | null } | null;
+  scheduler: { last_tick_at: string | null; error: string | null; interval_seconds: number; grace_minutes: number };
+}
+
+export interface ActivationSummary {
+  mode: string;
+  mode_label: string;
+  account_name: string | null;
+  account_configured: boolean;
+  connection_state: string;
+  delay_minutes: number;
+  delay_label: string;
+  interval_label: string;
+  caption_label: string;
+  missed_policy_label: string;
+}
+
+export interface AutomationData {
+  status: AutomationStatus;
+  values: {
+    automation_delay_minutes: number;
+    automation_interval_minutes: number;
+    automation_caption: string;
+    automation_preset_id: number | null;
+    automation_missed_policy: string;
+    automation_upcoming_minutes: number;
+    notify_auto_scheduled: string;
+    notify_auto_upcoming: string;
+    notify_auto_missed: string;
+    notify_publish_success: string;
+    notify_publish_failed: string;
+  };
+  options: {
+    modes: Option<string>[];
+    delays: Option<number>[];
+    intervals: Option<number>[];
+    captions: Option<string>[];
+    presets: Option<number>[];
+    missed: Option<string>[];
+    upcoming: Option<number>[];
+  };
+  summaries: Record<"instant" | "delayed", ActivationSummary>;
+  pending_auto: number;
+  result?: { mode?: string; canceled?: number; overdue?: number; policy?: string };
 }
 
 export interface MediaDetail extends MediaSummary {
@@ -80,6 +170,8 @@ export interface MediaDetail extends MediaSummary {
   can_publish: boolean;
   publishing_open: boolean;
   publication: Publication | null;
+  auto: AutoSchedule | null;
+  can_auto_schedule: boolean;
 }
 
 export interface Job {
@@ -151,6 +243,13 @@ export interface Dashboard {
   recent: MediaSummary[];
   next_up: MediaSummary | null;
   instagram: { configured: boolean };
+  automation?: {
+    mode: string;
+    mode_label: string;
+    paused: boolean;
+    attention: number;
+    next: { schedule_id: number; at: string; item: MediaSummary } | null;
+  };
 }
 
 export interface MediaPage {
@@ -161,12 +260,16 @@ export interface MediaPage {
   next_offset: number | null;
 }
 
-export interface QueueItem extends MediaSummary {}
+export interface QueueItem extends MediaSummary {
+  auto?: AutoSchedule | null;
+  publication?: Publication | null;
+}
 
 export interface QueueData {
   items: QueueItem[];
   timezone: string;
   total: number;
+  automation?: { mode: string; paused: boolean; instagram_configured: boolean };
 }
 
 export interface Activity {

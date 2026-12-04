@@ -34,6 +34,7 @@ from app.context import AppContext
 from app.database.models import InvalidTransition
 from app.database.repositories import NotFound, OpenPublicationExists
 from app.services.actions import ActionError, MediaActions
+from app.services.automation import AutomationError
 from app.services.captions import CaptionError
 from app.services.posters import PosterService
 from app.services.progress import ProgressTracker
@@ -211,6 +212,8 @@ async def error_middleware(
         return error_response(404, "not_found", "That item no longer exists.")
     except CaptionError as exc:
         return error_response(400, "invalid_caption", str(exc))
+    except AutomationError as exc:
+        return error_response(exc.status, exc.code, exc.message)
     except web.HTTPRequestEntityTooLarge:
         return error_response(413, "too_large", "Request is too large.")
     except web.HTTPException as exc:

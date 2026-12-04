@@ -1,5 +1,6 @@
 import {
   Bell,
+  Bot,
   Download,
   FileText,
   HardDrive,
@@ -120,6 +121,10 @@ export function SettingsScreen({ boot, enter }: { boot: Bootstrap; enter?: strin
             <Cell icon={Download} title="Downloads" sub="Quality, previews, duplicates" value={label("download_quality", values.download_quality)} chevron onClick={() => nav.push({ name: "downloads" })} />
             <Cell icon={Sparkles} title="Captions & hashtags" sub="Presets, hashtag groups, defaults" chevron onClick={() => nav.push({ name: "captions" })} />
             <Cell icon={FileText} title="Content & schedule" sub="Caption mode, timezone, reminders" value={String(values.timezone ?? "").replace(/_/g, " ")} chevron onClick={() => nav.push({ name: "content" })} />
+          </Group>
+
+          <Group label="Publishing">
+            <Cell icon={Bot} tone="blue" title="Publishing automation" sub="Manual review, auto-publish, pause" value={dash.data?.automation ? (dash.data.automation.paused ? "Paused" : dash.data.automation.mode_label) : undefined} chevron onClick={() => nav.push({ name: "automation" })} />
           </Group>
 
           <Group label="Telegram">

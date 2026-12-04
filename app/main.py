@@ -34,6 +34,7 @@ from app.database import Database, Repositories
 from app.downloaders import LinkParser, default_adapters
 from app.downloaders.ytdlp import ytdlp_version
 from app.publishers.instagram import InstagramClient
+from app.services.automation import AutomationService
 from app.services.captions import CaptionService
 from app.services.chat_cleanup import ChatCleanupService
 from app.services.diagnostics import DiagnosticsService
@@ -64,6 +65,9 @@ COMMANDS = [
     BotCommand(command="settings", description="Preferences"),
     BotCommand(command="health", description="Diagnostics"),
     BotCommand(command="instagram", description="Instagram publishing status"),
+    BotCommand(command="automation", description="Publishing automation"),
+    BotCommand(command="pause", description="Pause automatic publishing"),
+    BotCommand(command="resume", description="Resume automatic publishing"),
     BotCommand(command="cleanup", description="Tidy up this chat"),
     BotCommand(command="app", description="Open the Mini App"),
     BotCommand(command="classic", description="Classic dashboard"),
@@ -176,6 +180,10 @@ async def build_context(config: Config, storage: Storage) -> AppContext:
         partially_configured=config.instagram_partially_configured,
         redactor=redactor,
     )
+    automation = AutomationService(
+        repos=repos, settings=settings, publishing=publishing, captions=captions
+    )
+    downloads.automation = automation
     chat = ChatCleanupService(repos.messages, repos.media, repos.publications, settings)
     diagnostics = DiagnosticsService(
         repos=repos,
@@ -187,6 +195,7 @@ async def build_context(config: Config, storage: Storage) -> AppContext:
         publishing=publishing,
         chat=chat,
         parser=parser,
+        automation=automation,
     )
     return AppContext(
         config=config,
@@ -196,12 +205,13 @@ async def build_context(config: Config, storage: Storage) -> AppContext:
         media_tools=media_tools,
         parser=parser,
         captions=captions,
-        queue=QueueService(repos.media, repos.events, settings),
+        queue=QueueService(repos.media, repos.events, settings, repos.schedules),
         cleanup=CleanupService(storage, repos.media, repos.events, settings, repos.publications),
         downloads=downloads,
         diagnostics=diagnostics,
         publishing=publishing,
         chat=chat,
+        automation=automation,
     )
 
 
@@ -268,6 +278,7 @@ async def run(config: Config) -> None:
     progress = ProgressTracker()
     app.downloads.observer = ObserverFanout(presenter, progress)
     app.publishing.observer = presenter
+    app.automation.notifier = presenter
     app.chat.deleter = make_deleter(bot)
     bot.session.middleware(MessageTracker(app.chat))
 
@@ -316,12 +327,20 @@ async def run(config: Config) -> None:
             await app.publishing.resume_interrupted()
         except Exception:
             log.exception("Could not settle interrupted publications")
+        try:
+            await app.automation.recover()
+        except Exception:
+            log.exception("Could not recover automatic publication claims")
         if app.publishing.configured:
+            s = app.settings.current
             log.info(
-                "Instagram publishing configured (%s login); manual publishing only",
+                "Instagram publishing configured (%s login); publishing mode: %s%s",
                 config.instagram_login_type,
+                s.automation_mode,
+                " (automatic publishing paused)" if s.automation_paused else "",
             )
         tasks.append(asyncio.create_task(reminders.run_forever(), name="reminders"))
+        tasks.append(asyncio.create_task(app.automation.run_forever(), name="automation"))
         tasks.append(asyncio.create_task(maintenance_loop(app), name="maintenance"))
         log.info("RepostKit is running. Open your bot in Telegram and send /start.")
         await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())

@@ -2459,3 +2459,34 @@ button.cell:active {
   flex-wrap: wrap;
   gap: 8px;
 }
+
+/* ---- publishing automation (V2.4) -------------------------------------------------- */
+.gap-10 {
+  gap: 10px;
+}
+.mode-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 14px;
+  text-align: left;
+  transition: border-color 0.15s, background-color 0.15s;
+}
+.mode-card.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.mode-card .check {
+  flex: none;
+  color: var(--accent-text);
+}
+.mode-card:disabled {
+  opacity: 0.6;
+}
+.pill[data-auto] svg {
+  flex: none;
+}
+.pill[data-auto="publishing"] svg {
+  animation: spin 1s linear infinite;
+}

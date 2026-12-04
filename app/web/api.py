@@ -28,6 +28,7 @@ from app.database.repositories import ACTIVE_LIBRARY_STATUSES, NotFound
 from app.downloaders import PLATFORM_NAMES, UnsafeUrl, UnsupportedUrl, platform_name
 from app.downloaders.x import status_url
 from app.services.actions import BULK_ACTIONS, ActionError
+from app.services.automation import AUTO_ORIGINS
 from app.services.captions import (
     VARIABLES,
     CaptionContext,
@@ -38,20 +39,27 @@ from app.services.captions import (
 from app.services.diagnostics import FAIL, OK, WARN
 from app.services.publishing import PublishError
 from app.services.settings import (
+    AUTO_CAPTION_LABELS,
+    AUTOMATION_MODE_LABELS,
     CAPTION_MODE_LABELS,
     CARD_CLEANUP_CHOICES,
     COMMON_TIMEZONES,
     CONCURRENCY_CHOICES,
+    DELAY_PRESETS,
     INTERFACE_LABELS,
+    INTERVAL_PRESETS,
     LIBRARY_VIEWS,
+    MISSED_POLICY_LABELS,
     NOTIFICATION_EVENTS,
     PREVIEW_LABELS,
     QUALITY_LABELS,
     RETENTION_CHOICES,
     TEMP_MESSAGE_CHOICES,
     THEME_CHOICES,
+    UPCOMING_LEAD_CHOICES,
     VIDEO_SAVE_LABELS,
     AppSettings,
+    duration_label,
     validate_setting,
 )
 from app.services.storage import RETENTION_ELIGIBLE, StorageError
@@ -65,6 +73,7 @@ from app.web.serialize import (
     media_summary,
     platforms,
     publication_dict,
+    schedule_dict,
 )
 from app.web.server import ApiError, WebContext, get_ctx, get_session, json_response
 
@@ -134,6 +143,8 @@ async def detail(ctx: WebContext, item: MediaItem) -> dict[str, Any]:
         instagram_configured=ctx.app.publishing.configured,
         preview_available=not item.files_deleted and file_exists(ctx, item.preview_path),
         original_available=not item.files_deleted and file_exists(ctx, item.original_path),
+        schedule=await ctx.app.repos.schedules.open_for(item.id),
+        automation_paused=ctx.app.automation.paused,
     )
 
 
@@ -282,8 +293,30 @@ async def dashboard(request: web.Request) -> web.Response:
             "recent": [media_summary(i, ctx.signer) for i in recent],
             "next_up": media_summary(next_up, ctx.signer) if next_up else None,
             "instagram": {"configured": app.publishing.configured},
+            "automation": await automation_brief(ctx),
         }
     )
+
+
+async def automation_brief(ctx: WebContext) -> dict[str, Any]:
+    """Compact automation state for the Home screen (V2.4)."""
+    app = ctx.app
+    s = app.settings.current
+    nxt = await app.repos.schedules.next_scheduled()
+    item = await app.repos.media.get(nxt.media_id) if nxt else None
+    return {
+        "mode": s.automation_mode,
+        "mode_label": AUTOMATION_MODE_LABELS[s.automation_mode],
+        "paused": s.automation_paused,
+        "attention": await app.repos.schedules.count_by_status(["HELD", "UNCERTAIN", "FAILED"]),
+        "next": {
+            "schedule_id": nxt.id,
+            "at": nxt.scheduled_at,
+            "item": media_summary(item, ctx.signer),
+        }
+        if nxt and item
+        else None,
+    }
 
 
 # ---- media library -----------------------------------------------------------------------
@@ -660,6 +693,169 @@ async def reconcile(request: web.Request) -> web.Response:
     return json_response({"publication": publication_dict(pub)})
 
 
+# ---- publishing automation (V2.4) --------------------------------------------------------
+# Every change goes through AutomationService (the same code the classic dashboard uses).
+
+
+async def automation_payload(ctx: WebContext) -> dict[str, Any]:
+    auto = ctx.app.automation
+    s = ctx.app.settings.current
+    presets = await ctx.app.repos.presets.list()
+    return {
+        "status": await auto.status(),
+        "values": {
+            "automation_delay_minutes": s.automation_delay_minutes,
+            "automation_interval_minutes": s.automation_interval_minutes,
+            "automation_caption": s.automation_caption,
+            "automation_preset_id": s.automation_preset_id,
+            "automation_missed_policy": s.automation_missed_policy,
+            "automation_upcoming_minutes": s.automation_upcoming_minutes,
+            "notify_auto_scheduled": s.notify_auto_scheduled,
+            "notify_auto_upcoming": s.notify_auto_upcoming,
+            "notify_auto_missed": s.notify_auto_missed,
+            "notify_publish_success": s.notify_publish_success,
+            "notify_publish_failed": s.notify_publish_failed,
+        },
+        "options": {
+            "modes": [{"value": k, "label": v} for k, v in AUTOMATION_MODE_LABELS.items()],
+            "delays": [{"value": m, "label": duration_label(m)} for m in DELAY_PRESETS],
+            "intervals": [
+                {"value": m, "label": "Off" if m == 0 else duration_label(m)}
+                for m in INTERVAL_PRESETS
+            ],
+            "captions": [{"value": k, "label": v} for k, v in AUTO_CAPTION_LABELS.items()],
+            "presets": [{"value": p.id, "label": p.name} for p in presets],
+            "missed": [{"value": k, "label": v} for k, v in MISSED_POLICY_LABELS.items()],
+            "upcoming": [
+                {"value": m, "label": "Off" if m == 0 else f"{m} min before"}
+                for m in UPCOMING_LEAD_CHOICES
+            ],
+        },
+        "summaries": {mode: await auto.activation_summary(mode) for mode in ("instant", "delayed")},
+        "pending_auto": sum(
+            1
+            for sc in await ctx.app.repos.schedules.list_by_status(["SCHEDULED", "PAUSED", "HELD"])
+            if sc.origin in AUTO_ORIGINS
+        ),
+    }
+
+
+@routes.get("/api/automation")
+async def get_automation(request: web.Request) -> web.Response:
+    return json_response(await automation_payload(get_ctx(request)))
+
+
+class ModeBody(Body):
+    mode: Literal["manual", "instant", "delayed"]
+    confirm: bool = False
+    cancel_existing: bool = True
+
+
+@routes.put("/api/automation/mode")
+async def set_automation_mode(request: web.Request) -> web.Response:
+    """Switching to an automatic mode requires ``confirm: true`` (the confirmation dialog)."""
+    ctx = get_ctx(request)
+    body = await read_body(request, ModeBody)
+    result = await ctx.app.automation.set_mode(
+        body.mode, confirmed=body.confirm, cancel_existing=body.cancel_existing
+    )
+    payload = await automation_payload(ctx)
+    payload["result"] = result
+    return json_response(payload)
+
+
+@routes.post("/api/automation/pause")
+async def pause_automation(request: web.Request) -> web.Response:
+    ctx = get_ctx(request)
+    await ctx.app.automation.pause()
+    return json_response(await automation_payload(ctx))
+
+
+@routes.post("/api/automation/resume")
+async def resume_automation(request: web.Request) -> web.Response:
+    ctx = get_ctx(request)
+    result = await ctx.app.automation.resume()
+    payload = await automation_payload(ctx)
+    payload["result"] = result
+    return json_response(payload)
+
+
+class AutoScheduleBody(Body):
+    at: str | None = Field(default=None, max_length=40)
+    text: str | None = Field(default=None, max_length=60)
+    delay_minutes: int | None = Field(default=None, ge=1, le=366 * 24 * 60)
+    preview: bool = False
+
+
+@routes.post("/api/media/{id}/auto-schedule")
+async def auto_schedule(request: web.Request) -> web.Response:
+    """Authorize one video for automatic publication. With ``preview`` nothing is created:
+    the response is what the confirmation dialog shows (destination, time, caption)."""
+    ctx = get_ctx(request)
+    media_id = int_param(request, "id")
+    body = await read_body(request, AutoScheduleBody)
+    item = await load_item(ctx, media_id)
+    when = parse_time_body(body.text, body.at, body.delay_minutes, ctx.app.settings.current.tz)
+    if when is None:
+        raise ApiError(422, "invalid_time", "Choose when to publish.")
+    if body.preview:
+        _acct, name, _state = await ctx.app.automation.destination()
+        return json_response(
+            {
+                "at": when.isoformat(),
+                "account_name": name,
+                "configured": ctx.app.publishing.configured,
+                "caption": item.caption,
+            }
+        )
+    await ctx.app.automation.schedule_individual(media_id, when)
+    return json_response(await detail(ctx, await load_item(ctx, media_id)), 201)
+
+
+async def load_schedule(ctx: WebContext, schedule_id: int) -> Any:
+    sched = await ctx.app.repos.schedules.get(schedule_id)
+    if sched is None:
+        raise ApiError(404, "not_found", "That schedule no longer exists.")
+    return sched
+
+
+@routes.put("/api/schedules/{id}")
+async def reschedule(request: web.Request) -> web.Response:
+    ctx = get_ctx(request)
+    sched = await load_schedule(ctx, int_param(request, "id"))
+    body = await read_body(request, AutoScheduleBody)
+    when = parse_time_body(body.text, body.at, body.delay_minutes, ctx.app.settings.current.tz)
+    if when is None:
+        raise ApiError(422, "invalid_time", "Choose when to publish.")
+    await ctx.app.automation.reschedule(sched.id, when)
+    return json_response(await detail(ctx, await load_item(ctx, sched.media_id)))
+
+
+@routes.delete("/api/schedules/{id}")
+async def cancel_schedule(request: web.Request) -> web.Response:
+    """Cancel an automatic publication. The video, caption and favourites are kept."""
+    ctx = get_ctx(request)
+    sched = await load_schedule(ctx, int_param(request, "id"))
+    await ctx.app.automation.cancel(sched.id)
+    return json_response(await detail(ctx, await load_item(ctx, sched.media_id)))
+
+
+@routes.post("/api/schedules/{id}/pause")
+async def pause_schedule(request: web.Request) -> web.Response:
+    ctx = get_ctx(request)
+    sched = await load_schedule(ctx, int_param(request, "id"))
+    await ctx.app.automation.pause_item(sched.id)
+    return json_response(await detail(ctx, await load_item(ctx, sched.media_id)))
+
+
+@routes.post("/api/schedules/{id}/resume")
+async def resume_schedule(request: web.Request) -> web.Response:
+    ctx = get_ctx(request)
+    sched = await load_schedule(ctx, int_param(request, "id"))
+    await ctx.app.automation.resume_item(sched.id)
+    return json_response(await detail(ctx, await load_item(ctx, sched.media_id)))
+
+
 # ---- queue -------------------------------------------------------------------------------
 
 
@@ -667,13 +863,28 @@ async def reconcile(request: web.Request) -> web.Response:
 async def get_queue(request: web.Request) -> web.Response:
     ctx = get_ctx(request)
     items = await ctx.app.repos.media.queue(limit=500)
+    scheds = await ctx.app.repos.schedules.open_by_media(i.id for i in items)
+    paused = ctx.app.automation.paused
+    pubs = ctx.app.repos.publications
     data = []
     for item in items:
         summary = media_summary(item, ctx.signer)
         summary["caption"] = item.caption
+        summary["auto"] = schedule_dict(scheds.get(item.id), item, paused)
+        latest = await pubs.latest_for(item.id) if item.id in scheds else None
+        summary["publication"] = publication_dict(latest)
         data.append(summary)
     return json_response(
-        {"items": data, "timezone": ctx.app.settings.current.timezone, "total": len(data)}
+        {
+            "items": data,
+            "timezone": ctx.app.settings.current.timezone,
+            "total": len(data),
+            "automation": {
+                "mode": ctx.app.settings.current.automation_mode,
+                "paused": paused,
+                "instagram_configured": ctx.app.publishing.configured,
+            },
+        }
     )
 
 
@@ -707,22 +918,33 @@ async def schedule(request: web.Request) -> web.Response:
     media_id = int_param(request, "id")
     body = await read_body(request, ScheduleBody)
     await load_item(ctx, media_id)
-    tz = ctx.app.settings.current.tz
+    when = parse_time_body(body.text, body.at, None, ctx.app.settings.current.tz)
+    item = await ctx.app.queue.schedule(media_id, when)
+    return json_response(await detail(ctx, item))
+
+
+def parse_time_body(
+    text: str | None, at: str | None, delay_minutes: int | None, tz: Any
+) -> datetime | None:
+    """A time from ``text`` (owner's words, in ``tz``), ``at`` (ISO with zone) or
+    ``delay_minutes`` (elapsed time from now). None when nothing was given."""
     when: datetime | None
-    if body.text:
+    if delay_minutes is not None:
+        return (utcnow() + timedelta(minutes=delay_minutes)).replace(second=0)
+    if text:
         try:
-            when = parse_when(body.text, tz)
+            when = parse_when(text, tz)
         except ValueError as exc:
             raise ApiError(400, "invalid_time", f"Couldn't use that time: {exc}.") from None
-    elif body.at:
+    elif at:
         try:
-            when = from_iso(body.at)
+            when = from_iso(at)
         except ValueError:
             raise ApiError(400, "invalid_time", "Invalid date/time.") from None
         if (
             when is None
-            or "T" not in body.at
-            or not (body.at.endswith("Z") or "+" in body.at[10:] or "-" in body.at[10:])
+            or "T" not in at
+            or not (at.endswith("Z") or "+" in at[10:] or "-" in at[10:])
         ):
             raise ApiError(400, "invalid_time", "The time must include a time zone.")
         now = utcnow()
@@ -732,8 +954,7 @@ async def schedule(request: web.Request) -> web.Response:
             raise ApiError(400, "invalid_time", "Please schedule within the next year.")
     else:
         when = None
-    item = await ctx.app.queue.schedule(media_id, when)
-    return json_response(await detail(ctx, item))
+    return when
 
 
 # ---- links & jobs ------------------------------------------------------------------------
@@ -1092,6 +1313,13 @@ EDITABLE_SETTINGS = (
     "reduced_motion",
     "library_view",
     "video_save_method",
+    # V2.4 automation preferences (mode and pause have their own confirmed endpoints)
+    "automation_delay_minutes",
+    "automation_interval_minutes",
+    "automation_caption",
+    "automation_preset_id",
+    "automation_missed_policy",
+    "automation_upcoming_minutes",
 )
 
 
@@ -1157,6 +1385,9 @@ async def patch_settings(request: web.Request) -> web.Response:
             changes[key] = validate_setting(key, value)
         except ValueError as exc:
             raise ApiError(422, "invalid_request", f"{key}: {exc}") from None
+    preset_id = changes.get("automation_preset_id")
+    if preset_id is not None and await ctx.app.repos.presets.get(preset_id) is None:
+        raise ApiError(422, "invalid_request", "That caption preset no longer exists.")
     before = ctx.app.settings.current
     await ctx.app.settings.update(**changes)
     if "max_concurrent_downloads" in changes:

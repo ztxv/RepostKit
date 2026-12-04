@@ -16,7 +16,7 @@ import pytest
 from app.config import ConfigError, load_config
 from app.database import Database, MediaStatus, Repositories
 from app.database.models import PublicationStatus
-from app.database.repositories import OpenPublicationExists
+from app.database.repositories import AccountBusy, OpenPublicationExists
 from app.database.schema import MIGRATIONS, SCHEMA_VERSION
 from app.publishers.instagram import GraphError, InstagramClient, classify
 from app.services.media import MediaTools
@@ -205,7 +205,12 @@ async def test_database_allows_one_open_publication(repos, storage):
     with pytest.raises(OpenPublicationExists):
         await repos.publications.create(item.id, caption="x")
     other = await ready_item(repos, storage, name="other", source_id="9")
-    await repos.publications.create(other.id, caption="y")  # other videos unaffected
+    # V2.4: never two publications running on one account at the same time…
+    with pytest.raises(AccountBusy):
+        await repos.publications.create(other.id, caption="y")
+    first = await repos.publications.open_for(item.id)
+    await repos.publications.update(first.id, status="FAILED")
+    await repos.publications.create(other.id, caption="y")  # …other videos unaffected after
 
 
 # ---- ambiguous outcomes ------------------------------------------------------------------
@@ -439,22 +444,26 @@ async def test_resume_after_restart(repos, storage, fake, recorder):
     b = await ready_item(repos, storage, name="b", source_id="2")
     c = await ready_item(repos, storage, name="c", source_id="3")
 
+    # V2.3 databases could hold several running publications at once (V2.4 forbids
+    # starting them concurrently), so create each one parked and set the states afterwards.
     uploading = await repos.publications.create(a.id, caption="a")
-    await repos.publications.update(uploading.id, status=P.UPLOADING, container_id="C9")
+    await repos.publications.update(uploading.id, status=P.FAILED)
 
     cid_b, _ = await fake.create_reels_container("b")
     fake.containers[cid_b] = "FINISHED"
     fake._post(cid_b)  # Meta posted it, but the bot died before recording the answer
     in_flight = await repos.publications.create(b.id, caption="b")
-    await repos.publications.update(
-        in_flight.id, status=P.PUBLISHING, container_id=cid_b, publish_requested_at="2026-01-01"
-    )
+    await repos.publications.update(in_flight.id, status=P.FAILED)
 
     cid_c, _ = await fake.create_reels_container("c")
     fake.containers[cid_c] = "FINISHED"
     fake._progress[cid_c].clear()
     not_sent = await repos.publications.create(c.id, caption="c")
     await repos.publications.update(not_sent.id, status=P.PUBLISHING, container_id=cid_c)
+    await repos.publications.update(uploading.id, status=P.UPLOADING, container_id="C9")
+    await repos.publications.update(
+        in_flight.id, status=P.PUBLISHING, container_id=cid_b, publish_requested_at="2026-01-01"
+    )
 
     publishes_before = fake.count("publish")
     assert await svc.resume_interrupted() == 3
@@ -514,7 +523,7 @@ async def test_v1_database_migrates_without_data_loss(tmp_path):
     await conn.close()
 
     db = await Database.open(path)
-    assert await db.scalar("PRAGMA user_version") == SCHEMA_VERSION == 3
+    assert await db.scalar("PRAGMA user_version") == SCHEMA_VERSION == 4
     repos = Repositories(db)
     item = await repos.media.require(1)
     assert item.caption == "keep me" and item.media_count is None and item.community is None

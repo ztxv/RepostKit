@@ -10,7 +10,7 @@ from aiogram import Dispatcher
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.types import CallbackQuery, Chat, InlineKeyboardMarkup, Message, Update, User, Video
 
-from app.bot.callbacks import Act, JobCB, Nav, Sched, Set
+from app.bot.callbacks import Act, Auto, JobCB, Nav, Sched, Set
 from app.bot.cards import card_keyboard
 from app.bot.handlers import build_router
 from app.bot.middleware import OwnerOnlyMiddleware
@@ -294,3 +294,36 @@ async def test_diagnostic_export_is_redacted(env):
     content = doc.document.data.decode("utf-8")
     assert "RepostKit diagnostic report" in content
     assert BOT_TOKEN not in content and BOT_TOKEN.split(":")[1] not in content
+
+
+# ---- publishing automation (V2.4) --------------------------------------------------------
+
+
+async def test_automation_commands(env):
+    await env.send("/automation")
+    text = texts(env.session)[-1]
+    assert "Manual Review" in text
+    await env.send("/pause")
+    assert env.app.settings.current.automation_paused is True
+    assert "paused" in texts(env.session)[-1].lower()
+    await env.send("/resume")
+    assert env.app.settings.current.automation_paused is False
+    assert "resumed" in texts(env.session)[-1].lower()
+
+
+async def test_automation_cannot_be_enabled_without_instagram(env):
+    await env.press(Auto(a="mode", v=1).pack())
+    assert env.app.settings.current.automation_mode == "manual"
+    answers = env.session.calls("AnswerCallbackQuery")
+    assert answers and "isn't configured" in (answers[-1].text or "")
+    # Even a forged confirmation callback can't bypass the checks.
+    await env.press(Auto(a="mode_ok", v=1).pack())
+    assert env.app.settings.current.automation_mode == "manual"
+
+
+async def test_automation_list_and_settings_render(env):
+    await env.press(Auto(a="list").pack())
+    await env.press(Auto(a="miss").pack())
+    assert env.app.settings.current.automation_missed_policy != "hold"
+    answers = env.session.calls("AnswerCallbackQuery")
+    assert not any("Unknown" in (a.text or "") for a in answers)

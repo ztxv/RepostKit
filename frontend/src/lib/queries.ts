@@ -15,6 +15,7 @@ import type {
   AccountsData,
   Action,
   Activity,
+  AutomationData,
   Bootstrap,
   CaptionsData,
   Dashboard,
@@ -61,6 +62,7 @@ export const keys = {
   storage: ["storage"] as const,
   accounts: ["accounts"] as const,
   diagnostics: ["diagnostics"] as const,
+  automation: ["automation"] as const,
 };
 
 export interface LibraryFilter {
@@ -105,6 +107,23 @@ export const useCaptions = () => useQuery({ queryKey: keys.captions, queryFn: ()
 export const useSettings = () => useQuery({ queryKey: keys.settings, queryFn: () => get<SettingsData>("api/settings") });
 export const useStorage = () => useQuery({ queryKey: keys.storage, queryFn: () => get<StorageData>("api/storage") });
 export const useAccounts = () => useQuery({ queryKey: keys.accounts, queryFn: () => get<AccountsData>("api/accounts") });
+export const useAutomation = () => useQuery({ queryKey: keys.automation, queryFn: () => get<AutomationData>("api/automation") });
+
+/** Run an automation request; refreshes the automation page, queue, home and the video. */
+export function useAutomationMutation<V>(fn: (v: V) => Promise<unknown>) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: fn,
+    onSuccess: (data) => {
+      const d = data as Partial<AutomationData> & Partial<MediaDetail>;
+      if (d && "status" in d && d.options) qc.setQueryData(keys.automation, data);
+      if (d && typeof d.id === "number" && "actions" in d) qc.setQueryData(keys.detail(d.id), data);
+      void qc.invalidateQueries({ queryKey: keys.automation });
+      invalidateMedia(qc, typeof d?.id === "number" ? d.id : undefined);
+    },
+  });
+}
+
 export const useDiagnostics = () =>
   useQuery({ queryKey: keys.diagnostics, queryFn: () => get<DiagnosticsData>("api/diagnostics"), staleTime: 30_000 });
 

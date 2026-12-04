@@ -58,7 +58,7 @@ Telegram, or both: they share the same data.
 - **Library.** Search by creator, caption, subreddit or `#id`. Filter by platform and
   status, sort by date, and browse as a grid or a list.
 - **Posting queue.** Drag to reorder and plan times. Reminders arrive with the video and
-  caption ready, survive restarts and are never sent twice. Nothing posts on its own.
+  caption ready, survive restarts and are never sent twice. A reminder never publishes.
   Times are shown in your timezone (pick one, or use your phone's, in Settings), with
   daylight saving time handled automatically.
 - **Captions.** Presets with `{creator}`, `{platform}`, `{source_url}`,
@@ -69,6 +69,11 @@ Telegram, or both: they share the same data.
 - **Instagram publishing (optional).** Publish an approved video as a Reel through Meta's
   official Graph API, after a confirmation that shows the final caption and account.
   Duplicate-safe and restart-safe.
+- **Publishing automation (optional, off by default).** Turn on Instant or Delayed
+  Auto-Publish for links you send from then on, or schedule single videos to publish
+  automatically. Explicit confirmation, a global pause (`/pause`), spacing between posts,
+  a missed-publication rule and a database-backed scheduler that never double-posts.
+  [Guide](docs/PUBLISHING_AUTOMATION.md).
 - **Failure recovery.** Failed jobs keep their link and a plain-language reason. Transient
   errors retry on their own. Interrupted jobs resume after a restart. Dismiss failures
   one by one or all at once, and clear old activity, without touching your videos.
@@ -228,6 +233,8 @@ Every variable is explained in [`.env.example`](.env.example).
 | `/settings` | Preferences and storage |
 | `/health` | Diagnostics and the redacted report |
 | `/instagram` | Instagram publishing status and connection check |
+| `/automation` (`/auto`) | Publishing automation: mode, pause, preferences, scheduled list |
+| `/pause` · `/resume` | Pause or resume all automatic publishing |
 | `/cleanup` | Tidy this chat (asks first; never deletes videos) |
 | `/help` · `/cancel` | Help · cancel the current text input |
 
@@ -296,8 +303,10 @@ adds a Threads extractor.
 - Saving to Photos is always your own tap in Telegram. No bot or Mini App can write to
   your photo library.
 - Without FFmpeg there are no previews, and Instagram audio can't be merged.
-- Instagram publishing is manual (tap and confirm), Reels only. Scheduled times send
-  reminders, not posts.
+- Instagram publishing is Reels only. It's manual (tap and confirm) unless you enable
+  publishing automation; reminders never post. Automatic publishing needs RepostKit
+  running on your computer at the scheduled time, and a publication Instagram has
+  started can't be canceled.
 - The Mini App needs a public HTTPS address that you provide. It refreshes by polling,
   not push.
 - Designed for one owner (or a few trusted IDs), not as a multi-user service.
@@ -310,6 +319,7 @@ adds a Threads extractor.
 | [Platforms](docs/PLATFORMS.md) | Link formats, status, limitations and live tests per platform |
 | [Mini App](docs/MINI_APP.md) | Tunnels, BotFather, Save Video, security model, frontend development |
 | [Instagram publishing](docs/INSTAGRAM_PUBLISHING.md) | Meta app, tokens and the publishing state machine |
+| [Publishing automation](docs/PUBLISHING_AUTOMATION.md) | Auto-Publish modes, scheduling, pause, spacing, missed and failed publications |
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Errors and fixes, including Save Video |
 | [Architecture](docs/ARCHITECTURE.md) | Code map, pipeline, delivery, adding a platform, schema history |
 | [Roadmap](docs/ROADMAP.md) · [Changelog](CHANGELOG.md) | What's done and what might come next |

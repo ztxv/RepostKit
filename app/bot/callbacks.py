@@ -109,3 +109,13 @@ class XMore(CallbackData, prefix="xm"):
 
     id: int
     n: int
+
+
+class Auto(CallbackData, prefix="au"):
+    """Publishing automation (V2.4). ``id`` is a media id for per-video actions; ``v`` is a
+    small option value (mode index, preset code, or a confirmed time in Unix minutes)."""
+
+    a: str
+    id: int = 0
+    v: int = 0
+    c: str = CTX_VIEW

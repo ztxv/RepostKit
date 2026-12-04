@@ -1,7 +1,8 @@
-import { CalendarClock, CircleAlert, Clock3, Link2, ListOrdered, Plus, Send, ThumbsUp } from "lucide-react";
+import { Bot, CalendarClock, CircleAlert, Clock3, Link2, ListOrdered, Plus, Send, ThumbsUp } from "lucide-react";
 import { useAddVideo } from "../components/AddVideo";
 import { JobRow, useJobSheet } from "../components/jobs";
 import { MediaCard, Thumb } from "../components/media";
+import { PausedBanner } from "./Queue";
 import { Button, ErrorState, Screen, Section, Sk, StatusPill } from "../components/ui";
 import { dateTime, plural, relative } from "../lib/format";
 import { useNav } from "../lib/nav";
@@ -97,7 +98,7 @@ export function Home({ boot, enter }: { boot: Bootstrap; enter?: string }) {
                   </li>
                   <li>
                     <span className="n">3</span>
-                    <span>Schedule queue items to get a reminder when it's time to post.</span>
+                    <span>Schedule queue items for a reminder — or, if you choose, for automatic publication.</span>
                   </li>
                 </ol>
                 <Button variant="primary" block icon={Plus} onClick={() => add()}>
@@ -123,6 +124,35 @@ export function Home({ boot, enter }: { boot: Bootstrap; enter?: string }) {
                       <JobRow key={j.id} job={j} onOpen={() => openJob(j.id)} />
                     ))}
                   </div>
+                </Section>
+              )}
+
+              {d?.automation?.paused && <PausedBanner />}
+              {d?.automation && !d.automation.paused && d.automation.attention > 0 && (
+                <Section>
+                  <button type="button" className="banner warn row gap-8" style={{ width: "100%", textAlign: "left" }} onClick={() => nav.switchTab("queue")}>
+                    <CircleAlert size={16} aria-hidden />
+                    <span className="grow small">{plural(d.automation.attention, "automatic publication")} need your attention.</span>
+                  </button>
+                </Section>
+              )}
+              {d?.automation?.next && (
+                <Section title="Next automatic publication" action={<button className="link-btn" onClick={() => nav.push({ name: "automation" })}>Automation</button>}>
+                  <button type="button" className="card next-up" data-testid="home-next-auto" onClick={() => nav.push({ name: "media", id: d.automation!.next!.item.id })}>
+                    <Thumb item={d.automation.next.item} />
+                    <span className="grow">
+                      <span className="strong ellipsis" style={{ display: "block" }}>
+                        {d.automation.next.item.creator_handle ?? d.automation.next.item.platform_name}
+                      </span>
+                      <span className="muted small clamp-2" style={{ marginTop: 2 }}>
+                        {d.automation.next.item.caption || "No caption"}
+                      </span>
+                      <span className="when">
+                        <Bot size={14} aria-hidden />
+                        {dateTime(d.automation.next.at)} · {d.automation.paused ? "paused" : relative(d.automation.next.at)}
+                      </span>
+                    </span>
+                  </button>
                 </Section>
               )}
 
@@ -172,6 +202,11 @@ export function Home({ boot, enter }: { boot: Bootstrap; enter?: string }) {
                     <StatusPill status="REJECTED" full={`${d.counts.rejected} rejected`} />
                     <span className="pill">★ {d.counts.saved} saved</span>
                     <span className="pill">{d.instagram.configured ? "Instagram connected" : "Instagram not set up"}</span>
+                    {d.automation && (
+                      <button type="button" className="pill" onClick={() => nav.push({ name: "automation" })}>
+                        <Bot size={12} aria-hidden /> {d.automation.paused ? "Automation paused" : d.automation.mode_label}
+                      </button>
+                    )}
                   </div>
                 </Section>
               )}

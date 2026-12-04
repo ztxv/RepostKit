@@ -86,7 +86,17 @@ def _parse_clock(text: str) -> time:
 
 
 def _localize(day: date, clock: time, tz: ZoneInfo) -> datetime:
-    return datetime.combine(day, clock, tzinfo=tz)
+    """A wall-clock time in ``tz``, DST-safe.
+
+    * Ambiguous times (the repeated hour when clocks fall back) resolve to the **first**
+      occurrence (``fold=0``).
+    * Nonexistent times (the skipped hour when clocks spring forward) shift **forward** by
+      the gap — 02:30 on a spring-forward night in New York becomes 03:30 EDT.
+
+    The result is normalized through UTC so its offset is always a real one.
+    """
+    naive = datetime.combine(day, clock, tzinfo=tz)
+    return naive.astimezone(UTC).astimezone(tz)
 
 
 def parse_when(text: str, tz: ZoneInfo, now: datetime | None = None) -> datetime:

@@ -1,8 +1,10 @@
 """Posting queue operations and the restart-safe reminder loop.
 
-V1 never publishes anywhere: the queue organises videos and reminds the owner when a
-planned time arrives. Reminders are claimed atomically in SQLite (``reminded_at``), so
-a reminder is delivered at most once even across restarts or overlapping ticks.
+Reminders never publish anything: the queue organises videos and reminds the owner when a
+planned time arrives. (V2.4 automatic publication schedules are separate — see
+``app.services.automation`` — and a reminder never turns into one.) Reminders are claimed
+atomically in SQLite (``reminded_at``), so a reminder is delivered at most once even
+across restarts or overlapping ticks.
 """
 
 from __future__ import annotations
@@ -13,7 +15,7 @@ from collections.abc import Awaitable, Callable
 from datetime import datetime
 
 from app.database.models import MediaItem, MediaStatus
-from app.database.repositories import EventRepository, MediaRepository
+from app.database.repositories import EventRepository, MediaRepository, ScheduleRepository
 from app.services.settings import SettingsService
 from app.utils.timeutil import fmt_local, utcnow
 
@@ -32,11 +34,16 @@ class DeliveryError(Exception):
 
 class QueueService:
     def __init__(
-        self, media: MediaRepository, events: EventRepository, settings: SettingsService
+        self,
+        media: MediaRepository,
+        events: EventRepository,
+        settings: SettingsService,
+        schedules: ScheduleRepository | None = None,
     ) -> None:
         self.media = media
         self.events = events
         self.settings = settings
+        self.schedules = schedules
 
     async def approve(self, media_id: int) -> MediaItem:
         item = await self.media.transition(media_id, MediaStatus.APPROVED)
@@ -73,6 +80,15 @@ class QueueService:
         )
         return item
 
+    async def to_review(self, media_id: int) -> MediaItem:
+        """V2.4 "Return to manual review": out of the queue and back to Pending review.
+        Any not-yet-started automatic schedule is canceled; caption and favourites stay."""
+        item = await self.media.transition(media_id, MediaStatus.PENDING_REVIEW)
+        await self.events.log(
+            "to_review", f"Returned video #{media_id} to manual review", media_id=media_id
+        )
+        return item
+
     async def mark_published(self, media_id: int) -> MediaItem:
         item = await self.media.transition(media_id, MediaStatus.MARKED_PUBLISHED)
         await self.events.log(
@@ -97,8 +113,13 @@ class QueueService:
         return item
 
     async def skip(self, media_id: int) -> MediaItem:
-        """Skip this slot: clear the planned time and move to the end of the queue."""
+        """Skip this slot: clear the planned time and move to the end of the queue.
+
+        V2.4: a pending automatic publication of the video is canceled too (safer than
+        publishing a video the owner chose to skip)."""
         await self.media.set_schedule(media_id, None)
+        if self.schedules is not None:
+            await self.schedules.cancel_for_media(media_id, "skipped")
         item = await self.media.move_to_end(media_id)
         await self.events.log(
             "skipped", f"Skipped video #{media_id} (moved to end of queue)", media_id=media_id

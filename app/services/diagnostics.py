@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from datetime import timedelta
 from importlib import metadata
 from pathlib import Path
+from typing import Any
 
 from app import APP_NAME, __version__
 from app.database import JobStatus, Repositories
@@ -110,8 +111,10 @@ class DiagnosticsService:
         publishing: PublishingService | None = None,
         chat: ChatCleanupService | None = None,
         parser: LinkParser | None = None,
+        automation: Any = None,
     ) -> None:
         self.parser = parser
+        self.automation = automation  # V2.4 AutomationService (optional)
         self.publishing = publishing
         self.chat = chat
         self.repos = repos
@@ -312,6 +315,47 @@ class DiagnosticsService:
             WARN if uncertain else OK,
             f"{open_count} in progress · {uncertain} uncertain · {failed} failed · {last_txt}",
         )
+        await self._automation_checks(report)
+
+    async def _automation_checks(self, report: HealthReport) -> None:
+        """V2.4: publishing mode, pause state, schedules and scheduler health."""
+        if self.automation is None:
+            return
+        st = await self.automation.status()
+        level = INFO
+        if st["state"] == "instagram_unavailable":
+            level = FAIL
+        elif st["attention"] or st["overdue"]:
+            level = WARN
+        detail = f"{st['mode_label']}" + (" · ⏸️ paused" if st["paused"] else "")
+        detail += (
+            f" · {st['scheduled']} scheduled · {st['publishing']} publishing · "
+            f"{st['attention']} need attention · {st['overdue']} overdue"
+        )
+        if st["next"]:
+            detail += f" · next {st['next']['at']} (video #{st['next']['media_id']})"
+        report.add("Publishing automation", level, detail)
+        sched = st["scheduler"]
+        if sched["error"]:
+            report.add("Automation scheduler", WARN, f"last loop error: {sched['error']}")
+        elif sched["last_tick_at"]:
+            report.add(
+                "Automation scheduler",
+                OK,
+                f"running · last check {fmt_ago(from_iso(sched['last_tick_at']))} · "
+                f"every {int(sched['interval_seconds'])} s · missed after "
+                f"{sched['grace_minutes']} min",
+            )
+        elif st["scheduled"]:
+            report.add("Automation scheduler", WARN, "not running in this process")
+        last = st["last_auto"]
+        if last:
+            report.add(
+                "Last automatic publication",
+                OK if last["status"] == "PUBLISHED" else WARN,
+                f"{last['status'].lower()} · video #{last['media_id']} · "
+                f"{fmt_ago(from_iso(last['at']))}",
+            )
 
     async def build_report(self) -> str:
         """Plain-text diagnostic report, sanitised for sharing with a developer."""
@@ -382,7 +426,7 @@ class DiagnosticsService:
             lines.append("(none)")
         for p in pubs:
             lines += [
-                f"-- Publication #{p.id} · video #{p.media_id} · {p.status} · "
+                f"-- Publication #{p.id} · video #{p.media_id} · {p.status} · {p.origin} · "
                 f"error {p.error_code or '-'}" + (f"/{p.error_subcode}" if p.error_subcode else ""),
                 f"   created {p.created_at} · finished {p.finished_at} · "
                 f"container {'set' if p.container_id else 'none'} ({p.container_status or '-'})"
@@ -390,6 +434,17 @@ class DiagnosticsService:
                 f"   message: {p.error_message or '-'}",
                 f"   detail: {p.error_detail or '-'}",
             ]
+
+        lines += ["", "== Automatic publication schedules (open) =="]
+        open_scheds = await self.repos.schedules.list_open(limit=30)
+        if not open_scheds:
+            lines.append("(none)")
+        for sc in open_scheds:
+            lines.append(
+                f"-- Schedule #{sc.id} · video #{sc.media_id} · {sc.origin} · {sc.status} · "
+                f"at {sc.scheduled_at} · attempts {sc.attempts} · "
+                f"hold {sc.hold_reason or '-'} · error {sc.last_error or '-'}"
+            )
 
         lines += ["", "== Recent events =="]
         for ev in await self.repos.events.recent(30):

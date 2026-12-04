@@ -20,7 +20,12 @@ Safety rules:
   API is never published again by RepostKit.
 * A video is marked published only after the API confirms it.
 
-Scheduled times remain reminders: nothing here runs without an explicit tap in Telegram.
+V2.4: the same pipeline serves manual and automatic publications. A manual publication
+starts from an explicit tap; an automatic one is started only by ``AutomationService`` for
+a schedule the owner authorized, and only through ``start(..., schedule_id=...)``. Both go
+through the same row-level safeguards (one open publication per video, one running
+publication per account, schedule linking — see ``PublicationRepository.create``).
+Reminders stay reminders: they never start anything here.
 """
 
 from __future__ import annotations
@@ -44,6 +49,7 @@ from app.database.models import (
     Publication,
     PublicationStatus,
 )
+from app.database.repositories import AccountBusy, ScheduleSuperseded
 from app.publishers.base import Publisher
 from app.publishers.instagram import GraphError, with_retries
 from app.services.captions import MAX_CAPTION, MAX_TAGS
@@ -382,10 +388,14 @@ class PublishingService:
 
     # ---- starting ----------------------------------------------------------------------
 
-    async def start(self, media_id: int, chat_id: int | None) -> Publication:
+    async def start(
+        self, media_id: int, chat_id: int | None, *, schedule_id: int | None = None
+    ) -> Publication:
         """Create the publication row (atomic duplicate guard) and start it in the background.
 
-        Raises PublishError / OpenPublicationExists without contacting Meta.
+        ``schedule_id`` marks an automatic publication (V2.4); the schedule must still be
+        claimed by the caller. Raises PublishError / OpenPublicationExists without
+        contacting Meta.
         """
         if self.client is None:
             raise PublishError("Instagram publishing is not configured.", "NOT_CONFIGURED")
@@ -405,16 +415,29 @@ class PublishingService:
                 "The Instagram access token has expired. Renew it, then check the connection.",
                 "AUTH_EXPIRED",
             )
-        pub = await self.repos.publications.create(
-            media_id,
-            caption=item.caption.strip(),
-            account_id=self.client.user_id,
-            account_name=status.account_name,
-            chat_id=chat_id,
-        )
+        try:
+            pub = await self.repos.publications.create(
+                media_id,
+                caption=item.caption.strip(),
+                account_id=self.client.user_id,
+                account_name=status.account_name,
+                chat_id=chat_id,
+                schedule_id=schedule_id,
+            )
+        except AccountBusy as exc:
+            raise PublishError(
+                "Another video is being published to this Instagram account right now "
+                f"(video #{exc.running.media_id}). Wait for it to finish, then try again.",
+                "ACCOUNT_BUSY",
+            ) from None
+        except ScheduleSuperseded:
+            raise PublishError(
+                "The automatic schedule changed before publishing started.", "SUPERSEDED"
+            ) from None
+        kind = "automatic" if schedule_id is not None else "manual"
         await self.repos.events.log(
             "publish_started",
-            f"Publishing video #{media_id} to Instagram (publication #{pub.id})",
+            f"Publishing video #{media_id} to Instagram ({kind}, publication #{pub.id})",
             media_id=media_id,
         )
         self._spawn(pub.id, self._run(pub.id))
@@ -699,6 +722,7 @@ class PublishingService:
             error_subcode=str(exc.subcode) if exc is not None and exc.subcode else None,
             error_message=self.redact(message)[:500],
             error_detail=self.redact(f"{exc.code_label}: {exc.message}") if exc else None,
+            error_kind=exc.kind if exc is not None else None,
         )
         if done is None:
             return

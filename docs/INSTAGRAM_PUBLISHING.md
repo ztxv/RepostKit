@@ -200,6 +200,13 @@ rolling 24 hours (and 400 containers). RepostKit reads the live
 Codes are shown in the failure message, **🔍 Error Details** and the diagnostic export.
 Tokens never are.
 
+## 7a. Automatic publishing (V2.4)
+
+Publishing can also start on its own, but only if you enable it (Instant or Delayed
+Auto-Publish) or schedule a single video for automatic publication. It uses exactly the
+state machine and duplicate protection described above. See
+[PUBLISHING_AUTOMATION.md](PUBLISHING_AUTOMATION.md).
+
 ## 8. Testing without posting
 
 - The automated test suite (`pytest`) uses a scripted fake of Meta's API and **never
