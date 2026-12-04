@@ -1,7 +1,7 @@
 {
   "name": "repostkit-miniapp",
   "private": true,
-  "version": "2.2.0",
+  "version": "2.3.0",
   "type": "module",
   "description": "RepostKit Telegram Mini App frontend (built into app/web/static).",
   "scripts": {
