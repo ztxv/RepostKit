@@ -72,7 +72,59 @@ NOTIFICATION_EVENTS: dict[str, tuple[str, tuple[str, ...]]] = {
     "notify_reminder": ("Posting reminder", (NOTIFY, SILENT)),
     "notify_publish_success": ("Publication successful", (NOTIFY, SILENT)),
     "notify_publish_failed": ("Publication failed", (NOTIFY, SILENT)),
+    # V2.4 automation
+    "notify_auto_scheduled": ("Automatic publication scheduled", (SILENT, NOTIFY, OFF)),
+    "notify_auto_upcoming": ("Upcoming automatic publication", (SILENT, NOTIFY)),
+    "notify_auto_missed": ("Missed or held publication", (NOTIFY, SILENT)),
 }
+
+# ---- V2.4 publishing automation ------------------------------------------------------------
+# "manual" (default, V2.3 behaviour) never publishes on its own. "instant" and "delayed"
+# enrol links accepted *after* the owner enabled them; the decision is stored on each job.
+AUTOMATION_MODES = ("manual", "instant", "delayed")
+AUTOMATION_MODE_LABELS = {
+    "manual": "Manual Review",
+    "instant": "Instant Auto-Publish",
+    "delayed": "Delayed Auto-Publish",
+}
+# Durations are stored in minutes. Presets are suggestions; any whole number of minutes in
+# range is accepted (custom durations).
+DELAY_PRESETS = (5, 15, 30, 60, 120, 360, 720, 1440, 2880, 10080)
+MAX_DELAY_MINUTES = 30 * 24 * 60
+INTERVAL_PRESETS = (0, 5, 15, 30, 60, 120, 360, 720, 1440)  # 0 = don't space out
+MAX_INTERVAL_MINUTES = 7 * 24 * 60
+AUTO_CAPTION_MODES = ("default", "preset", "random", "attribution", "none")
+AUTO_CAPTION_LABELS = {
+    "default": "Video's default caption",
+    "preset": "Specific preset",
+    "random": "Random preset",
+    "attribution": "Attribution only",
+    "none": "No caption",
+}
+MISSED_POLICIES = ("hold", "publish", "cancel")
+MISSED_POLICY_LABELS = {
+    "hold": "Hold for review",
+    "publish": "Publish when available",
+    "cancel": "Cancel schedule",
+}
+UPCOMING_LEAD_CHOICES = (0, 5, 15, 30, 60)  # minutes before; 0 = off
+
+
+def duration_label(minutes: int) -> str:
+    """5 min · 1 h · 1 h 30 min · 2 days · 1 day 6 h."""
+    if minutes <= 0:
+        return "Off"
+    days, rest = divmod(minutes, 1440)
+    hours, mins = divmod(rest, 60)
+    parts = []
+    if days:
+        parts.append(f"{days} day" + ("s" if days != 1 else ""))
+    if hours:
+        parts.append(f"{hours} h")
+    if mins:
+        parts.append(f"{mins} min")
+    return " ".join(parts)
+
 
 # ---- Telegram chat cleanup --------------------------------------------------------------
 # Telegram lets a bot delete messages only while they are less than 48 hours old, so every
@@ -127,6 +179,21 @@ class AppSettings:
     # V2.3 "Clear history": finished jobs and log entries up to this UTC instant are hidden
     # from Activity (nothing is deleted). None = show everything.
     activity_cleared_at: str | None = None
+    # V2.4 publishing automation. Manual Review is the default for new and existing
+    # installations; automatic modes are only ever switched on by the owner (with a
+    # confirmation), never by installation, migration or startup.
+    automation_mode: str = "manual"
+    automation_enabled_at: str | None = None  # when the current automatic mode was confirmed
+    automation_paused: bool = False
+    automation_delay_minutes: int = 60
+    automation_interval_minutes: int = 0
+    automation_caption: str = "default"
+    automation_preset_id: int | None = None
+    automation_missed_policy: str = "hold"
+    automation_upcoming_minutes: int = 15
+    notify_auto_scheduled: str = SILENT
+    notify_auto_upcoming: str = SILENT
+    notify_auto_missed: str = NOTIFY
 
     def notify_mode(self, key: str) -> str:
         return getattr(self, key)
@@ -147,7 +214,29 @@ def validate_setting(key: str, value: Any) -> Any:
     elif key == "caption_mode":
         if value not in CAPTION_MODES:
             raise ValueError("invalid caption mode")
-    elif key in ("default_preset_id", "default_hashtag_group_id"):
+    elif key == "automation_mode":
+        if value not in AUTOMATION_MODES:
+            raise ValueError("invalid publishing mode")
+    elif key == "automation_delay_minutes":
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ValueError("the delay must be a whole number of minutes")
+        if not 1 <= value <= MAX_DELAY_MINUTES:
+            raise ValueError("the delay must be between 1 minute and 30 days")
+    elif key == "automation_interval_minutes":
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ValueError("the interval must be a whole number of minutes")
+        if not 0 <= value <= MAX_INTERVAL_MINUTES:
+            raise ValueError("the interval must be between 0 (off) and 7 days")
+    elif key == "automation_caption":
+        if value not in AUTO_CAPTION_MODES:
+            raise ValueError("invalid caption behaviour")
+    elif key == "automation_missed_policy":
+        if value not in MISSED_POLICIES:
+            raise ValueError("invalid missed-schedule policy")
+    elif key == "automation_upcoming_minutes":
+        if value not in UPCOMING_LEAD_CHOICES:
+            raise ValueError("invalid advance notification")
+    elif key in ("default_preset_id", "default_hashtag_group_id", "automation_preset_id"):
         if value is not None and (
             isinstance(value, bool) or not isinstance(value, int) or value <= 0
         ):
@@ -166,6 +255,7 @@ def validate_setting(key: str, value: Any) -> Any:
         "delete_link_messages",
         "replace_dashboard",
         "reduced_motion",
+        "automation_paused",
     ):
         if not isinstance(value, bool):
             raise ValueError(f"{key} must be on/off")
@@ -190,7 +280,7 @@ def validate_setting(key: str, value: Any) -> Any:
     elif key == "video_save_method":
         if value not in VIDEO_SAVE_METHODS:
             raise ValueError("invalid video save method")
-    elif key == "activity_cleared_at":
+    elif key in ("activity_cleared_at", "automation_enabled_at"):
         if value is not None:
             try:
                 parsed = datetime.fromisoformat(str(value))

@@ -16,7 +16,7 @@ import traceback
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 from app.database import Repositories
 from app.database.models import Job, JobStatus, MediaItem
@@ -145,6 +145,8 @@ class DownloadService:
         self.resolve_host = resolve_host
         self.limiter = DynamicLimiter(lambda: self.settings.current.max_concurrent_downloads)
         self._tasks: dict[int, asyncio.Task[None]] = {}
+        # V2.4: decides and performs automatic-publishing enrollment (AutomationService).
+        self.automation: Any = None
 
     # ---- public API ----------------------------------------------------------------------
 
@@ -154,6 +156,9 @@ class DownloadService:
         )
 
     async def submit(self, link: ParsedLink, chat_id: int | None, force: bool = False) -> Job:
+        """Accept a link. The automatic-publishing decision (V2.4) is made here, once, from
+        the settings in force at acceptance, and stored on the job."""
+        enrollment = self.automation.enrollment_for_new_link() if self.automation else None
         job = await self.repos.jobs.create(
             link.original_url,
             platform=link.platform,
@@ -161,6 +166,7 @@ class DownloadService:
             source_id=link.source_id,
             chat_id=chat_id,
             force=force,
+            auto_publish=enrollment,
         )
         return job
 
@@ -431,6 +437,9 @@ class DownloadService:
             media_id=item.id,
             job_id=job.id,
         )
+        if self.automation is not None and job.auto_publish:
+            await self.automation.enroll(job, item)  # never raises
+            item = await self.repos.media.require(item.id)
         await self._notify("job_ready", job, item)
 
     async def _check_duplicates(

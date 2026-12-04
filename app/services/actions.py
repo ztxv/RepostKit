@@ -14,7 +14,9 @@ from app.services.queue import QueueService
 from app.services.storage import CleanupService
 
 # Actions refused while a publication of the video is open (running or unconfirmed).
-BLOCKED_WHILE_PUBLISHING = frozenset({"mark_published", "unmark_published", "discard", "reject"})
+BLOCKED_WHILE_PUBLISHING = frozenset(
+    {"mark_published", "unmark_published", "discard", "reject", "to_review"}
+)
 
 # action → statuses it can start from (mirrors MEDIA_TRANSITIONS; "save"/"unsave" are flags).
 ACTION_SOURCES: dict[str, frozenset[MediaStatus]] = {
@@ -22,6 +24,7 @@ ACTION_SOURCES: dict[str, frozenset[MediaStatus]] = {
     "queue": frozenset({MediaStatus.PENDING_REVIEW, MediaStatus.APPROVED}),
     "unqueue": frozenset({MediaStatus.QUEUED}),
     "skip": frozenset({MediaStatus.QUEUED}),
+    "to_review": frozenset({MediaStatus.QUEUED}),  # V2.4 "Return to manual review"
     "reject": frozenset({MediaStatus.PENDING_REVIEW}),
     "restore": frozenset({MediaStatus.REJECTED}),
     "mark_published": frozenset({MediaStatus.APPROVED, MediaStatus.QUEUED}),
@@ -99,6 +102,8 @@ class MediaActions:
             return await q.skip(media_id)
         if action == "reject":
             return await q.reject(media_id)
+        if action == "to_review":
+            return await q.to_review(media_id)
         if action == "restore":
             return await q.restore(media_id)
         if action == "mark_published":
