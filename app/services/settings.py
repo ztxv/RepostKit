@@ -26,6 +26,9 @@ CAPTION_MODE_LABELS = {"default": "Default preset", "random": "Random preset", "
 INTERFACE_MODES = ("classic", "miniapp")
 INTERFACE_LABELS = {"classic": "Classic Telegram", "miniapp": "Mini App"}
 THEME_CHOICES = ("system", "dark", "light")
+# V2.5: visual identity ("theme family"); THEME_CHOICES above is its colour mode.
+THEME_FAMILIES = ("obsidian", "glacier", "studio")
+THEME_FAMILY_LABELS = {"obsidian": "Obsidian", "glacier": "Glacier", "studio": "Studio"}
 LIBRARY_VIEWS = ("grid", "list")
 # V2.2: what the Mini App's "Save Video" button does. "telegram" delivers the video into the
 # bot chat as native Telegram media (save it from there, e.g. "Save to Photos" on iPhone);
@@ -172,6 +175,7 @@ class AppSettings:
     # V2 interface preferences (shared by the bot and the Mini App)
     interface_mode: str = "classic"
     theme: str = "system"
+    theme_family: str = "obsidian"  # V2.5 appearance; purely presentational
     reduced_motion: bool = False
     library_view: str = "grid"
     # V2.2 Mini App "Save Video" behaviour
@@ -274,6 +278,9 @@ def validate_setting(key: str, value: Any) -> Any:
     elif key == "theme":
         if value not in THEME_CHOICES:
             raise ValueError("invalid theme")
+    elif key == "theme_family":
+        if value not in THEME_FAMILIES:
+            raise ValueError("invalid theme family")
     elif key == "library_view":
         if value not in LIBRARY_VIEWS:
             raise ValueError("invalid library view")
