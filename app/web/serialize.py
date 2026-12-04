@@ -10,9 +10,19 @@ from __future__ import annotations
 from typing import Any
 from urllib.parse import urlsplit
 
-from app.database.models import Event, Job, MediaItem, MediaStatus, Publication
+from app.database.models import (
+    CANCELABLE_SCHEDULE_STATUSES,
+    Event,
+    Job,
+    MediaItem,
+    MediaStatus,
+    Publication,
+    PublishSchedule,
+    ScheduleStatus,
+)
 from app.downloaders import PLATFORM_NAMES, creator_handle, platform_name
 from app.services.actions import available_actions
+from app.services.automation import DISPLAY_LABELS, display_status, hold_text
 from app.services.media import PLAYABLE_AUDIO_CODECS, PLAYABLE_CONTAINERS
 from app.services.progress import ProgressTracker
 from app.utils.text import clean_text
@@ -102,6 +112,39 @@ def publication_dict(pub: Publication | None) -> dict[str, Any] | None:
         "created_at": pub.created_at,
         "updated_at": pub.updated_at,
         "is_open": pub.is_open,
+        "origin": pub.origin,
+    }
+
+
+def schedule_dict(
+    sched: PublishSchedule | None, item: MediaItem | None, paused: bool
+) -> dict[str, Any] | None:
+    """An automatic publication schedule (V2.4), or None. Display status is shared with
+    the classic dashboard (``app.services.automation.display_status``)."""
+    if sched is None:
+        return None
+    key = display_status(sched, item, paused)
+    st = sched.sched_status
+    return {
+        "id": sched.id,
+        "status": sched.status,
+        "display": key,
+        "display_label": DISPLAY_LABELS[key],
+        "origin": sched.origin,
+        "scheduled_at": sched.scheduled_at,
+        "requested_at": sched.requested_at,
+        "account_name": sched.account_name,
+        "caption_source": sched.caption_source,
+        "attempts": sched.attempts,
+        "hold_reason": sched.hold_reason,
+        "attention": hold_text(sched) if key in ("attention", "failed") else None,
+        "is_open": sched.is_open,
+        "can_cancel": st in CANCELABLE_SCHEDULE_STATUSES,
+        "can_reschedule": st in CANCELABLE_SCHEDULE_STATUSES,
+        "can_pause": st == ScheduleStatus.SCHEDULED,
+        "can_resume": st == ScheduleStatus.PAUSED,
+        "irreversible": st in (ScheduleStatus.CLAIMED, ScheduleStatus.PUBLISHING),
+        "publication_id": sched.publication_id,
     }
 
 
@@ -114,6 +157,8 @@ def media_detail(
     instagram_configured: bool,
     preview_available: bool,
     original_available: bool,
+    schedule: PublishSchedule | None = None,
+    automation_paused: bool = False,
 ) -> dict[str, Any]:
     data = media_summary(item, signer)
     data["caption"] = item.caption
@@ -162,6 +207,8 @@ def media_detail(
             "can_publish": can_publish,
             "publishing_open": publishing_open,
             "publication": publication_dict(publication),
+            "auto": schedule_dict(schedule, item, automation_paused),
+            "can_auto_schedule": can_publish,
         }
     )
     return data

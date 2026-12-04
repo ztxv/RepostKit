@@ -1,6 +1,6 @@
 """Local development server for the Mini App (browser-only, isolated test data).
 
-    python -m app devserver [--port 8090] [--data-dir ./data-dev] [--seed]
+    python -m app devserver [--port 8090] [--data-dir ./data-dev] [--seed] [--simulate-instagram]
 
 Safety properties:
 
@@ -333,6 +333,11 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--data-dir", default="./data-dev")
     parser.add_argument("--seed", action="store_true", help="create demo videos (needs FFmpeg)")
     parser.add_argument("--static-dir", default=None, help="serve the frontend from here")
+    parser.add_argument(
+        "--simulate-instagram",
+        action="store_true",
+        help="offline simulated Instagram account, to exercise publishing automation",
+    )
     return parser.parse_args(argv)
 
 
@@ -371,6 +376,13 @@ async def serve(argv: list[str]) -> None:
     app.downloads.observer = progress
     if args.seed:
         await seed(app, storage, progress)
+    automation_task = None
+    if args.simulate_instagram:
+        from app.web.dev_publisher import SimulatedPublisher
+
+        app.publishing.client = SimulatedPublisher()  # offline: never contacts Meta
+        await app.publishing.check_connection()
+        automation_task = asyncio.create_task(app.automation.run_forever(), name="automation")
     ctx = WebContext(
         app=app,
         bot_token=DEV_TOKEN,
@@ -389,6 +401,8 @@ async def serve(argv: list[str]) -> None:
     try:
         await asyncio.Event().wait()
     finally:
+        if automation_task:
+            automation_task.cancel()
         await server.stop()
         await app.downloads.shutdown()
         await app.repos.db.close()
