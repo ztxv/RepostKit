@@ -6,23 +6,20 @@ import {
   HardDrive,
   Info,
   MessageSquare,
-  Monitor,
-  Moon,
   Palette,
   Send,
   Smartphone,
   Sparkles,
   Stethoscope,
-  Sun,
   UserRound,
-  Zap,
 } from "lucide-react";
 import { SheetFrame, usePicker } from "../components/sheet";
-import { Button, Cell, ErrorState, Group, ListSkeleton, Screen, Segmented, Switch } from "../components/ui";
+import { Button, Cell, ErrorState, Group, ListSkeleton, Screen, Switch } from "../components/ui";
 import { errorMessage } from "../lib/api";
 import { bytes } from "../lib/format";
 import { useNav } from "../lib/nav";
 import { useDashboard, useSettings, useSettingsMutation } from "../lib/queries";
+import { FAMILY_META, isFamily, isMode, type Family, type Mode } from "../lib/theme";
 import { useToast } from "../lib/toast";
 import type { Bootstrap, SettingsData } from "../lib/types";
 
@@ -42,7 +39,7 @@ export function useSettingCells() {
     const opts = s.data?.options[key] as { value: unknown; label: string }[] | undefined;
     return opts?.find((o) => o.value === value)?.label ?? String(value ?? "");
   };
-  const choice = (key: keyof SettingsData["options"], title: string, props: { icon?: React.ComponentType<{ size?: number }>; sub?: string; tone?: "green" | "amber" | "red" | "blue" | "gray" } = {}) => (
+  const choice = (key: keyof SettingsData["options"], title: string, props: { icon?: React.ComponentType<{ size?: number }>; sub?: string; tone?: "green" | "amber" | "red" | "blue" | "gray" | "accent" } = {}) => (
     <Cell
       key={key}
       icon={props.icon as never}
@@ -70,12 +67,15 @@ export function useSettingCells() {
   return { s, m, set, values, label, choice, toggle };
 }
 
+const MODE_LABEL: Record<Mode, string> = { light: "Light", dark: "Dark", system: "System" };
+
 export function SettingsScreen({ boot, enter }: { boot: Bootstrap; enter?: string }) {
   const { s, set, values, label, choice } = useSettingCells();
   const nav = useNav();
   const dash = useDashboard();
   const openInterface = () => nav.openSheet((close) => <InterfaceSheet close={close} current={(values.interface_mode as string) ?? boot.settings.interface_mode} onPick={(v) => set({ interface_mode: v })} />);
-  const theme = (values.theme as string) ?? boot.settings.theme;
+  const family: Family = isFamily(values.theme_family) ? values.theme_family : boot.settings.theme_family;
+  const mode: Mode = isMode(values.theme) ? values.theme : boot.settings.theme;
   return (
     <Screen title="Settings" large enter={enter} noBack>
       {s.isError && !s.data ? (
@@ -86,38 +86,19 @@ export function SettingsScreen({ boot, enter }: { boot: Bootstrap; enter?: strin
         </div>
       ) : (
         <>
-          <div className="section">
-            <h2 className="section-label">Appearance</h2>
-            <div className="group">
-              <div className="cell stacked">
-                <div className="row gap-12">
-                  <span className="cell-icon">
-                    <Palette size={17} />
-                  </span>
-                  <span className="cell-title grow">Theme</span>
-                </div>
-                <Segmented
-                  label="Theme"
-                  value={theme}
-                  onChange={(v) => set({ theme: v })}
-                  options={[
-                    { value: "system", label: "Auto", icon: Monitor, aria: "Follow Telegram" },
-                    { value: "light", label: "Light", icon: Sun },
-                    { value: "dark", label: "Dark", icon: Moon },
-                  ]}
-                />
-              </div>
-              <Cell
-                icon={Zap}
-                title="Reduce motion"
-                sub="Minimise animations in the app"
-                right={<Switch checked={!!values.reduced_motion} label="Reduce motion" onChange={(v) => set({ reduced_motion: v })} />}
-              />
-              <Cell icon={Smartphone} title="Interface" sub="How RepostKit opens in Telegram" value={label("interface_mode", values.interface_mode)} chevron onClick={openInterface} />
-            </div>
-          </div>
+          <Group label="Appearance">
+            <Cell
+              icon={Palette}
+              tone="accent"
+              title="Appearance"
+              sub="Theme collection, light & dark, motion"
+              value={`${FAMILY_META[family].name} · ${MODE_LABEL[mode]}`}
+              chevron
+              onClick={() => nav.push({ name: "appearance" })}
+            />
+          </Group>
 
-          <Group label="Collecting">
+          <Group label="Content & schedule">
             <Cell icon={Download} title="Downloads" sub="Quality, previews, duplicates" value={label("download_quality", values.download_quality)} chevron onClick={() => nav.push({ name: "downloads" })} />
             <Cell icon={Sparkles} title="Captions & hashtags" sub="Presets, hashtag groups, defaults" chevron onClick={() => nav.push({ name: "captions" })} />
             <Cell icon={FileText} title="Content & schedule" sub="Caption mode, timezone, reminders" value={String(values.timezone ?? "").replace(/_/g, " ")} chevron onClick={() => nav.push({ name: "content" })} />
@@ -125,18 +106,19 @@ export function SettingsScreen({ boot, enter }: { boot: Bootstrap; enter?: strin
 
           <Group label="Publishing">
             <Cell icon={Bot} tone="blue" title="Publishing automation" sub="Manual review, auto-publish, pause" value={dash.data?.automation ? (dash.data.automation.paused ? "Paused" : dash.data.automation.mode_label) : undefined} chevron onClick={() => nav.push({ name: "automation" })} />
+            <Cell icon={UserRound} tone="blue" title="Accounts" sub="Instagram connection, Telegram bot" value={dash.data ? (dash.data.instagram.configured ? "Connected" : "Not set up") : undefined} chevron onClick={() => nav.push({ name: "accounts" })} />
           </Group>
 
           <Group label="Telegram">
             {boot.features.telegram_delivery && choice("video_save_method", "Save Video button", { icon: Send, tone: "amber", sub: "Telegram chat avoids the iPhone Files app" })}
             <Cell icon={Bell} tone="amber" title="Notifications" sub="What the bot tells you, and how" chevron onClick={() => nav.push({ name: "notifications" })} />
             <Cell icon={MessageSquare} tone="amber" title="Chat tidiness" sub="Auto-delete bot messages" chevron onClick={() => nav.push({ name: "chat" })} />
+            <Cell icon={Smartphone} title="Interface" sub="How RepostKit opens in Telegram" value={label("interface_mode", values.interface_mode)} chevron onClick={openInterface} />
           </Group>
 
           <Group label="System">
             <Cell icon={HardDrive} tone="green" title="Storage" sub="Usage, retention, cleanup" value={dash.data ? bytes(dash.data.storage.media_bytes) : undefined} chevron onClick={() => nav.push({ name: "storage" })} />
-            <Cell icon={UserRound} tone="blue" title="Accounts" sub="Telegram bot, Instagram" chevron onClick={() => nav.push({ name: "accounts" })} />
-            <Cell icon={Stethoscope} tone="blue" title="Diagnostics" sub="Health checks and versions" chevron onClick={() => nav.push({ name: "diagnostics" })} />
+            <Cell icon={Stethoscope} tone="green" title="Diagnostics" sub="Health checks and versions" chevron onClick={() => nav.push({ name: "diagnostics" })} />
           </Group>
 
           <Group label="About" foot="Self-hosted. Your videos and data stay on your machine.">

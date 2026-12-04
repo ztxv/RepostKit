@@ -177,6 +177,7 @@ export function useSettingsMutation() {
           settings: {
             interface_mode: v.interface_mode,
             theme: v.theme,
+            theme_family: v.theme_family,
             reduced_motion: v.reduced_motion,
             library_view: v.library_view,
             timezone: v.timezone,

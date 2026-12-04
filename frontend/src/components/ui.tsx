@@ -177,7 +177,7 @@ export function Cell({
   disabled,
 }: {
   icon?: LucideIcon;
-  tone?: "green" | "amber" | "red" | "blue" | "gray";
+  tone?: "green" | "amber" | "red" | "blue" | "gray" | "accent";
   title: ReactNode;
   sub?: ReactNode;
   value?: ReactNode;
@@ -524,5 +524,20 @@ export function Section({ title, action, children, className = "" }: { title?: R
       )}
       {children}
     </section>
+  );
+}
+
+// ---- metrics ----------------------------------------------------------------------------
+
+/** One metric of the Home strip (also used by the Appearance preview). */
+export function Stat({ label, value, icon: Icon, onClick }: { label: string; value: number | undefined; icon: LucideIcon; onClick?: () => void }) {
+  return (
+    <button type="button" className="stat" onClick={onClick} aria-label={`${label}: ${value ?? "loading"}`}>
+      <span className="stat-top">
+        <Icon size={15} aria-hidden />
+        {label}
+      </span>
+      {value === undefined ? <Sk w={44} h={26} /> : <span className="stat-value">{value}</span>}
+    </button>
   );
 }

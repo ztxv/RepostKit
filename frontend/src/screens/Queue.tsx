@@ -1,6 +1,8 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
+  AlertTriangle,
   ArrowDownToLine,
+  Bell,
   ArrowUpToLine,
   Bot,
   CalendarClock,
@@ -36,9 +38,32 @@ export function Queue({ boot, enter }: { boot: Bootstrap; enter?: string }) {
   const items = q.data?.items ?? [];
   const scheduledCount = items.filter((i) => whenOf(i)).length;
   const auto = q.data?.automation;
+  const autoCount = items.filter((i) => i.auto?.is_open).length;
+  const reminderCount = items.filter((i) => !i.auto?.is_open && i.scheduled_at).length;
   return (
-    <Screen title="Queue" large enter={enter} noBack>
-      <div className="section" style={{ paddingTop: 0 }}>
+    <Screen title="Queue" large enter={enter} noBack wide>
+      {items.length > 0 && (
+        <div className="section queue-summary" aria-label="Queue summary">
+          <span className="qs-item">
+            <b className="num">{items.length}</b> queued
+          </span>
+          <span className="qs-item">
+            <Bot size={13} aria-hidden /> <b className="num">{autoCount}</b> automatic
+          </span>
+          <span className="qs-item">
+            <Bell size={13} aria-hidden /> <b className="num">{reminderCount}</b> {reminderCount === 1 ? "reminder" : "reminders"}
+          </span>
+          <span className="qs-item faint">
+            <b className="num">{items.length - scheduledCount}</b> not scheduled
+          </span>
+          {auto && (
+            <button type="button" className="qs-mode" onClick={() => nav.push({ name: "automation" })}>
+              {auto.paused ? "Automation paused" : auto.mode === "manual" ? "Manual review" : "Automation on"}
+            </button>
+          )}
+        </div>
+      )}
+      <div className="section queue-views" style={{ paddingTop: 0 }}>
         <Segmented
           label="Queue view"
           value={view}
@@ -69,12 +94,12 @@ export function Queue({ boot, enter }: { boot: Bootstrap; enter?: string }) {
         ) : view === "order" ? (
           <OrderList data={q.data!} timezone={boot.settings.timezone} canAuto={!!auto?.instagram_configured} />
         ) : (
-          <Upcoming items={items} timezone={boot.settings.timezone} />
+          <Upcoming items={items} timezone={boot.settings.timezone} globalPause={!!auto?.paused} />
         )}
       </div>
       {items.length > 0 && (
         <p className="faint tiny" style={{ textAlign: "center", padding: "14px 24px 0" }}>
-          {plural(items.length, "video")} queued · times in {boot.settings.timezone.replace(/_/g, " ")}
+          {plural(items.length, "video")} queued · times in {boot.settings.timezone.replace(/_/g, " ")} · reminders only notify you; automatic items publish at their time
         </p>
       )}
     </Screen>
@@ -274,39 +299,53 @@ function QueueRow({
       },
     ]);
   return (
-    <div className={`qrow${dragging ? " dragging" : ""}`} style={style} role="listitem">
+    <div className={`qrow${dragging ? " dragging" : ""}${a ? ` kind-auto disp-${a.display}` : item.scheduled_at ? " kind-reminder" : ""}`} style={style} role="listitem">
       {handle}
-      <button type="button" className="row gap-12 grow" style={{ textAlign: "left", minWidth: 0 }} onClick={() => nav.push({ name: "media", id: item.id })} aria-label={`Position ${index + 1}: ${name}`}>
+      <button type="button" className="qrow-main" onClick={() => nav.push({ name: "media", id: item.id })} aria-label={`Position ${index + 1}: ${name}`}>
         <Thumb item={item}>
           <span className="qpos-badge num" aria-hidden>
             {index + 1}
           </span>
         </Thumb>
-        <span className="grow" style={{ minWidth: 0 }}>
-          <span className="strong ellipsis" style={{ display: "block", fontSize: 14.5 }}>
-            {name}
+        <span className="qrow-body">
+          <span className="qrow-text">
+            <span className="strong ellipsis" style={{ display: "block", fontSize: 14.5 }}>
+              {name}
+            </span>
+            <span className="muted small clamp-2">{item.caption || "No caption"}</span>
           </span>
-          <span className="muted small clamp-2">
-            {item.caption || "No caption"}
+          <span className="qrow-sched">
+            {a ? (
+              <span className="when" data-testid="auto-when">
+                <Bot size={13} aria-hidden />
+                <span className="kind-word">Auto</span>
+                <span className="time">
+                  {dayLabel(a.scheduled_at)}, {timeOnly(a.scheduled_at)}
+                </span>
+                <span className="faint"> · {a.display === "publishing" ? "now" : relative(a.scheduled_at)}</span>
+              </span>
+            ) : (
+              <span className={`when${item.scheduled_at ? " reminder" : " none"}`}>
+                {item.scheduled_at ? <Bell size={13} aria-hidden /> : <CalendarClock size={13} aria-hidden />}
+                {item.scheduled_at ? (
+                  <>
+                    <span className="kind-word">Reminder</span>
+                    <span className="time">
+                      {dayLabel(item.scheduled_at)}, {timeOnly(item.scheduled_at)}
+                    </span>
+                  </>
+                ) : (
+                  "Manual review · not scheduled"
+                )}
+              </span>
+            )}
+            {a && (
+              <span className="row gap-4" style={{ marginTop: 4, flexWrap: "wrap" }}>
+                <AutoPill display={a.display} label={a.display_label} />
+                {a.attention && <span className="faint tiny">{a.attention}</span>}
+              </span>
+            )}
           </span>
-          {a ? (
-            <span className="when" data-testid="auto-when">
-              <Bot size={13} aria-hidden />
-              {dayLabel(a.scheduled_at)}, {timeOnly(a.scheduled_at)}
-              <span className="faint"> · {a.display === "publishing" ? "now" : relative(a.scheduled_at)}</span>
-            </span>
-          ) : (
-            <span className={`when${item.scheduled_at ? "" : " none"}`}>
-              <CalendarClock size={13} aria-hidden />
-              {item.scheduled_at ? `Reminder · ${dayLabel(item.scheduled_at)}, ${timeOnly(item.scheduled_at)}` : "Manual review · not scheduled"}
-            </span>
-          )}
-          {a && (
-            <span className="row gap-4" style={{ marginTop: 4, flexWrap: "wrap" }}>
-              <AutoPill display={a.display} label={a.display_label} />
-              {a.attention && <span className="faint tiny">{a.attention}</span>}
-            </span>
-          )}
         </span>
       </button>
       <div className="qmove">
@@ -318,17 +357,34 @@ function QueueRow({
   );
 }
 
-function Upcoming({ items, timezone }: { items: QueueItem[]; timezone: string }) {
+type Group = { key: string; title: string; tone?: "warn" | "error"; items: QueueItem[] };
+
+/**
+ * The schedule as a chronological workspace. Grouping is presentation only: every item
+ * keeps exactly the schedule it has (automatic publication first, else its reminder).
+ */
+function Upcoming({ items, timezone, globalPause }: { items: QueueItem[]; timezone: string; globalPause: boolean }) {
   const nav = useNav();
   const schedule = useSchedule();
   const groups = useMemo(() => {
+    const attention: QueueItem[] = [];
+    const paused: QueueItem[] = [];
+    const byDay = new Map<string, QueueItem[]>();
     const scheduled = items.filter((i) => whenOf(i)).sort((a, b) => (whenOf(a)! < whenOf(b)! ? -1 : 1));
-    const map = new Map<string, QueueItem[]>();
     for (const it of scheduled) {
-      const k = dayKey(whenOf(it));
-      map.set(k, [...(map.get(k) ?? []), it]);
+      const d = it.auto?.is_open ? it.auto.display : null;
+      if (d === "attention" || d === "failed") attention.push(it);
+      else if (d === "paused") paused.push(it);
+      else {
+        const k = dayKey(whenOf(it));
+        byDay.set(k, [...(byDay.get(k) ?? []), it]);
+      }
     }
-    return [...map.values()];
+    const out: Group[] = [];
+    if (attention.length) out.push({ key: "attention", title: "Needs attention", tone: "error", items: attention });
+    if (paused.length) out.push({ key: "paused", title: "Paused", tone: "warn", items: paused });
+    for (const [k, list] of byDay) out.push({ key: k, title: dayLabel(whenOf(list[0])), items: list });
+    return out;
   }, [items]);
   const unscheduled = items.filter((i) => !whenOf(i));
   return (
@@ -337,36 +393,49 @@ function Upcoming({ items, timezone }: { items: QueueItem[]; timezone: string })
         <EmptyState icon={CalendarClock} title="Nothing scheduled" text="Schedule a queued video for a Telegram reminder, or authorize RepostKit to publish it automatically." />
       )}
       {groups.map((g) => (
-        <div key={dayKey(whenOf(g[0]))}>
-          <h3 className="day-head">{dayLabel(whenOf(g[0]))}</h3>
-          <div className="card" style={{ padding: "0 12px" }}>
-            {g.map((it) => (
-              <button key={it.id} type="button" className="job" onClick={() => nav.push({ name: "media", id: it.id })}>
-                <span className="num strong" style={{ width: 48, flex: "none", fontSize: 14 }}>
-                  {timeOnly(whenOf(it))}
-                </span>
-                <span className="grow" style={{ minWidth: 0 }}>
-                  <span className="strong ellipsis" style={{ display: "block", fontSize: 14.5 }}>
-                    {it.creator_handle ?? it.platform_name}
+        <div key={g.key} className={`sched-group${g.tone ? ` ${g.tone}` : ""}`}>
+          <h3 className="day-head">
+            {g.tone === "error" ? <AlertTriangle size={15} aria-hidden /> : g.tone === "warn" ? <Pause size={15} aria-hidden /> : null}
+            {g.title}
+            <span className="count num">{g.items.length}</span>
+          </h3>
+          <div className="card sched-list">
+            {g.items.map((it) => {
+              const auto = it.auto?.is_open ? it.auto : null;
+              const at = whenOf(it);
+              return (
+                <button key={it.id} type="button" className={`sched-row${auto ? " auto" : " reminder"}`} onClick={() => nav.push({ name: "media", id: it.id })}>
+                  <span className="sched-time">
+                    <span className="time strong">{timeOnly(at)}</span>
+                    {g.tone && <span className="faint tiny">{dayLabel(at)}</span>}
                   </span>
-                  <span className="muted small ellipsis" style={{ display: "block" }}>
-                    {it.caption || "No caption"}
+                  <span className={`kind-tag ${auto ? "auto" : "reminder"}${auto && (globalPause || auto.display !== "scheduled") ? " held" : ""}`}>
+                    {auto ? <Bot size={12} aria-hidden /> : <Bell size={12} aria-hidden />}
+                    {auto ? "Auto" : "Reminder"}
                   </span>
-                  <span className="faint tiny">
-                    {it.auto?.is_open ? <AutoPill display={it.auto.display} label={it.auto.display_label} /> : "🔔 Reminder"} · {relative(whenOf(it))} · #{it.queue_position} in queue
+                  <span className="sched-body">
+                    <span className="strong ellipsis" style={{ display: "block", fontSize: 14.5 }}>
+                      {it.creator_handle ?? it.platform_name}
+                    </span>
+                    <span className="muted small ellipsis" style={{ display: "block" }}>
+                      {it.caption || "No caption"}
+                    </span>
+                    <span className="faint tiny">
+                      {auto ? <AutoPill display={auto.display} label={auto.display_label} /> : "Notifies you only"} · {relative(at)} · #{it.queue_position} in queue
+                    </span>
                   </span>
-                </span>
-              </button>
-            ))}
+                </button>
+              );
+            })}
           </div>
         </div>
       ))}
       {unscheduled.length > 0 && (
         <Section title={`Not scheduled · ${unscheduled.length}`} className="no-pad">
-          <div className="card" style={{ padding: "0 12px" }}>
+          <div className="card sched-list">
             {unscheduled.map((it) => (
-              <div key={it.id} className="job" style={{ alignItems: "center" }}>
-                <span className="grow" style={{ minWidth: 0 }}>
+              <div key={it.id} className="sched-row" style={{ alignItems: "center" }}>
+                <span className="sched-body">
                   <span className="strong ellipsis" style={{ display: "block", fontSize: 14.5 }}>
                     #{it.queue_position} · {it.creator_handle ?? it.platform_name}
                   </span>
@@ -374,7 +443,7 @@ function Upcoming({ items, timezone }: { items: QueueItem[]; timezone: string })
                     {it.caption || "No caption"}
                   </span>
                 </span>
-                <Button size="sm" variant="tonal" icon={CalendarClock} onClick={() => schedule(it.id, null, timezone)}>
+                <Button size="sm" variant="secondary" icon={CalendarClock} onClick={() => schedule(it.id, null, timezone)}>
                   Schedule
                 </Button>
               </div>

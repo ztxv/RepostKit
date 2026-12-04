@@ -72,7 +72,9 @@ SECURITY_HEADERS = {
 }
 PUBLIC_API = {("POST", "/api/auth/session"), ("GET", "/api/health")}
 _ASSET_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$")
-ROOT_FILES = {"logo.svg", "favicon.svg", "icon-192.png", "apple-touch-icon.png"}
+ROOT_FILES = {"logo.svg", "favicon.svg", "icon-192.png", "apple-touch-icon.png", "theme-boot.js"}
+# Root files that must be revalidated on every load (they change with each release).
+REVALIDATE_FILES = {"theme-boot.js"}
 
 
 class ApiError(Exception):
@@ -317,7 +319,8 @@ async def root_file(request: web.Request) -> web.StreamResponse:
     path = ctx.static_dir / name
     if not path.is_file():
         raise web.HTTPNotFound()
-    return web.FileResponse(path, headers={"Cache-Control": "public, max-age=86400"})
+    cache = "no-cache" if name in REVALIDATE_FILES else "public, max-age=86400"
+    return web.FileResponse(path, headers={"Cache-Control": cache})
 
 
 def create_web_app(ctx: WebContext) -> web.Application:

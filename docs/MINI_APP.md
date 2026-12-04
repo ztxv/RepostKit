@@ -23,17 +23,23 @@ It is optional. With the Mini App disabled (the default), RepostKit behaves exac
 
 | Screen | What it does |
 | --- | --- |
-| **Home** | Real counts (to review, approved, queued, published), active downloads with real progress, the next queued video, recent videos, failed downloads and system status. A guided start when the library is empty. When publishing automation is in use: the next automatic publication, and a banner with **Resume** while it's paused. |
+| **Home** | A status header showing Instagram and the publishing mode, an integrated collect field, and real counts (to review, approved, queued, published). **Up next** shows a countdown and says whether it is an *Automatic publication* or a *Reminder only*. A **weekly timeline** is built from your existing schedules: step between weeks and tap a day to list its items. The automation panel has pause/resume. Also active downloads with real progress, recent videos, and failed downloads. A guided start when the library is empty. |
 | **Add video** | Paste a link or a whole message. The platform is detected as you type, and duplicates and links that are already downloading are flagged. Collection runs in the background and survives closing the app. |
 | **Library** | Grid or list (remembered), search by creator, caption or `#id`, status chips with counts, platform filter, newest/oldest first, incremental loading. Long-press or **Select** for bulk approve, queue, reject or discard (confirmation required). |
 | **Video** | Native playback of the original, or of the preview when the original can't play in a WebView: a smaller copy when the original is over Telegram's limit, or an H.264 copy when its format (e.g. HEVC or VP9) doesn't play everywhere. Each is labelled as such. **Save Video** (sent to your Telegram chat, see below), status actions, caption editor with presets, hashtags and the original caption, copy, **Download File**, open the source, scheduling, and Instagram publishing when it is configured. |
 | **Queue** | Drag-and-drop or up/down/top/end reordering (saved on the server, rolled back if it fails), reminder scheduling in your timezone, and an upcoming-by-day view. **Schedule…** asks whether you want a reminder (never posts) or automatic publication. Automatic items show their status, local time and countdown, with Edit Caption, Reschedule, Publish Now, Pause, Cancel and Return to Manual Review. |
 | **Activity** | Downloads in progress, failures with a plain-language reason, retry, "download anyway" for duplicates, technical details behind a disclosure, and the event history. Dismiss a failure or history entry with its ✕, mark every failure as read with **Dismiss all**, or **Clear history** (asks first). Dismissing and clearing never touch videos, captions, favourites, the queue, publications or downloads in progress. |
-| **Settings** | Appearance (theme, reduced motion, interface mode), **Publishing automation** (mode, pause, delay, spacing, caption, missed rule and heads-up; see [PUBLISHING_AUTOMATION.md](PUBLISHING_AUTOMATION.md)), downloads, captions and hashtags (with live preview), content and timezone, notifications, chat tidiness, storage and retention, accounts, and diagnostics. Every option maps to a setting the bot also uses. |
+| **Settings** | **Appearance**: three theme collections, each with Light, Dark and System, a live preview and Reduce motion (see [APPEARANCE.md](APPEARANCE.md)). Also **Publishing automation** (mode, pause, delay, spacing, caption, missed rule and heads-up; see [PUBLISHING_AUTOMATION.md](PUBLISHING_AUTOMATION.md)), downloads, captions and hashtags (with live preview), content and timezone, notifications, chat tidiness, storage and retention, accounts, and diagnostics. Every option maps to a setting the bot also uses. |
 
-The design follows Telegram's light/dark scheme unless you pick one, respects safe areas,
-uses Telegram's native back button and haptics, and works from 320 px phones up to desktop
-(where a side rail replaces the tab bar).
+The design follows Telegram's light/dark scheme unless you pick one, and tints Telegram's
+header and bars to match. It respects safe areas and uses Telegram's native back button and
+haptics. It works from 320 px phones up to desktop:
+- **phones** have a bottom tab bar;
+- **tablets** have an icon rail;
+- **desktop** has a sidebar that collapses to the rail.
+
+The theme collections are **Obsidian** (default), **Glacier** and **Studio**. Changing them
+never affects publishing, schedules or automation. See [APPEARANCE.md](APPEARANCE.md).
 
 ## Saving videos to your phone
 
@@ -279,6 +285,8 @@ npm run dev                               # http://127.0.0.1:5173/
 npm run build                             # type-check + build into app/web/static (commit it)
 npx playwright install chromium           # once
 npm run test:e2e                          # end-to-end tests against a fresh seeded dev server
+npm test                                  # unit tests, incl. token completeness and WCAG contrast
+E2E_VISUAL=../shots npx playwright test visual   # screenshots of all 6 appearances x 8 sizes
 ```
 
 The dev server's mock Telegram bridge accepts query parameters for testing:

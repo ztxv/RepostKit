@@ -193,3 +193,57 @@ export function connectionTone(state: string): string {
   if (state === "unavailable") return "warn";
   return "info";
 }
+
+// ---- V2.5: countdowns and the weekly publishing timeline -------------------------------
+
+/** Compact countdown to an instant: "now", "12m", "2h 14m", "3d 4h"; "" for the past. */
+export function countdown(iso: string | null | undefined, now = Date.now()): string {
+  const d = parseDate(iso);
+  if (!d) return "";
+  const s = Math.round((d.getTime() - now) / 1000);
+  if (s < -60) return "";
+  if (s < 60) return "now";
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  if (h < 48) return m % 60 ? `${h}h ${m % 60}m` : `${h}h`;
+  const days = Math.floor(h / 24);
+  return h % 24 ? `${days}d ${h % 24}h` : `${days}d`;
+}
+
+/** Add whole days to a "YYYY-MM-DD" calendar key (pure date arithmetic, zone-independent). */
+export function addDays(key: string, n: number): string {
+  const [y, m, d] = key.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
+}
+
+/**
+ * The seven calendar keys of the week containing `todayKey` (Monday first), shifted by
+ * `offset` weeks. `todayKey` comes from dayKey(), i.e. "today" in the owner's timezone.
+ */
+export function weekKeys(todayKey: string, offset = 0): string[] {
+  const [y, m, d] = todayKey.split("-").map(Number);
+  const dow = (new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7; // Monday = 0
+  const monday = addDays(todayKey, -dow + offset * 7);
+  return Array.from({ length: 7 }, (_, i) => addDays(monday, i));
+}
+
+/** Labels for a calendar key: { weekday: "Mon", day: "8", month: "Dec" }. */
+export function keyParts(key: string): { weekday: string; day: string; month: string } {
+  const [y, m, d] = key.split("-").map(Number);
+  const date = new Date(Date.UTC(y, m - 1, d, 12));
+  const f = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en", { ...o, timeZone: "UTC" }).format(date);
+  return { weekday: f({ weekday: "short" }), day: String(d), month: f({ month: "short" }) };
+}
+
+/** "Dec 8 – 14" / "Dec 29 – Jan 4" for a week of keys. */
+export function weekRangeLabel(keys: string[]): string {
+  const a = keyParts(keys[0]);
+  const b = keyParts(keys[keys.length - 1]);
+  return a.month === b.month ? `${a.month} ${a.day} – ${b.day}` : `${a.month} ${a.day} – ${b.month} ${b.day}`;
+}
+
+/** Today's calendar key in the owner's timezone. */
+export function todayKey(now = Date.now()): string {
+  return dayKey(new Date(now).toISOString());
+}

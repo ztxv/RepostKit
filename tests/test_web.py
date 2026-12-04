@@ -243,6 +243,7 @@ async def env(tmp_path: Path):
     )
     (static / "assets" / "index-abc123.js").write_text("console.log(1)")
     (static / "logo.svg").write_text("<svg/>")
+    (static / "theme-boot.js").write_text("void 0")
     e.ctx = WebContext(
         app=app,
         bot_token=TOKEN,
@@ -605,6 +606,37 @@ async def test_settings_persist_and_interface_mode_switches(env: Env) -> None:
     ):
         r = await env.client.patch("/api/settings", json=bad, headers=env.h())
         assert r.status == 422, bad
+
+
+async def test_theme_family_persists_and_reaches_bootstrap(env: Env) -> None:
+    """V2.5: the visual identity is a plain, validated preference shared across devices."""
+    boot = await (await env.get("/api/bootstrap")).json()
+    assert boot["settings"]["theme_family"] == "obsidian"  # default for new installations
+    options = (await (await env.get("/api/settings")).json())["options"]["theme_family"]
+    assert [o["value"] for o in options] == ["obsidian", "glacier", "studio"]
+    before = env.ctx.app.settings.current
+    res = await env.client.patch(
+        "/api/settings", json={"theme_family": "studio", "theme": "dark"}, headers=env.h()
+    )
+    assert res.status == 200
+    s = env.ctx.app.settings
+    await s.load()
+    assert s.current.theme_family == "studio" and s.current.theme == "dark"
+    # Appearance never touches publishing state.
+    for key in ("automation_mode", "automation_paused", "interface_mode", "timezone"):
+        assert getattr(s.current, key) == getattr(before, key), key
+    boot = await (await env.get("/api/bootstrap")).json()
+    assert boot["settings"]["theme_family"] == "studio"
+    for bad in ("neon", "", 3, None, "Obsidian"):
+        r = await env.client.patch("/api/settings", json={"theme_family": bad}, headers=env.h())
+        assert r.status == 422, bad
+
+
+async def test_theme_boot_script_is_served_and_revalidated(env: Env) -> None:
+    res = await env.client.get("/theme-boot.js")
+    assert res.status == 200
+    assert res.headers["Cache-Control"] == "no-cache"
+    assert (await env.client.get("/theme-boot.json")).status == 404
 
 
 async def test_caption_presets_crud_and_preview(env: Env) -> None:
