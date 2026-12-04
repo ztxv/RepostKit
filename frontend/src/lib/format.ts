@@ -1,6 +1,9 @@
 // Formatting helpers. Dates from the API are ISO strings in UTC; the owner's timezone
 // (from settings) is used for display so the app and the bot show the same times.
 
+// Every absolute time is formatted with an explicit IANA zone (never a fixed offset), so
+// Intl applies standard/daylight time for the date being shown. Times stay UTC in storage
+// and on the wire; this module is the only place they are converted, exactly once.
 let zone: string | undefined;
 export function setTimezone(tz: string | undefined): void {
   try {
@@ -8,6 +11,38 @@ export function setTimezone(tz: string | undefined): void {
     zone = tz;
   } catch {
     zone = undefined;
+  }
+}
+
+/** The zone used for display: the configured one, or the device's if none is set. */
+export function displayTimezone(): string {
+  return zone ?? deviceTimezone() ?? "UTC";
+}
+
+/** This device's IANA timezone (e.g. "America/New_York"), if the browser reports one. */
+export function deviceTimezone(): string | undefined {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** "New York" for "America/New_York"; the last path segment with spaces. */
+export function zoneCity(tz: string): string {
+  if (tz === "UTC" || tz === "Etc/UTC") return "UTC";
+  return (tz.split("/").pop() ?? tz).replace(/_/g, " ");
+}
+
+/** Short offset label for a zone at a given instant, e.g. "GMT-5" (EST) or "GMT-4" (EDT). */
+export function zoneOffset(tz: string, at: Date = new Date()): string {
+  try {
+    const part = new Intl.DateTimeFormat("en", { timeZone: tz, timeZoneName: "shortOffset" })
+      .formatToParts(at)
+      .find((p) => p.type === "timeZoneName");
+    return part?.value ?? "";
+  } catch {
+    return "";
   }
 }
 
@@ -101,10 +136,41 @@ export function dayLabel(iso: string | null | undefined): string {
   return new Intl.DateTimeFormat("en", { weekday: "long", day: "numeric", month: "long", timeZone: zone }).format(d);
 }
 
-/** "YYYY-MM-DDTHH:mm" for <input type="datetime-local"> in the browser's local time. */
+/**
+ * "YYYY-MM-DDTHH:mm" for <input type="datetime-local">, as wall-clock time in the
+ * configured zone. The server reads the typed value in that same zone, so the prefilled
+ * time and the stored reminder agree even when the device is set to another zone.
+ */
 export function toLocalInput(d: Date): string {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-CA", {
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+      timeZone: zone,
+    })
+      .formatToParts(d)
+      .map((p) => [p.type, p.value]),
+  );
+  return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
+}
+
+const CODEC_NAMES: Record<string, string> = { hevc: "HEVC", h265: "HEVC", vp9: "VP9", av1: "AV1", vp8: "VP8", h264: "H.264" };
+
+/**
+ * Honest description of the preview being played (V2.3). A preview exists either because
+ * the original is too large for Telegram (then it is smaller) or because its format doesn't
+ * play everywhere (then it is a converted H.264 copy, which may well be larger).
+ */
+export function previewNote(previewSize: number | null | undefined, originalSize: number | null | undefined, codec: string | null | undefined): string {
+  const original = `The original (${bytes(originalSize)}) is kept for posting.`;
+  if (previewSize != null && originalSize != null && previewSize < originalSize) return `Playing a smaller preview (${bytes(previewSize)}). ${original}`;
+  const fmt = codec ? CODEC_NAMES[codec.toLowerCase()] ?? codec.toUpperCase() : null;
+  const size = previewSize != null ? ` (${bytes(previewSize)})` : "";
+  return `Playing an H.264 copy${size} made for compatibility${fmt ? `: ${fmt} doesn't play on every device` : ""}. ${original}`;
 }
 
 export function plural(n: number, one: string, many = `${one}s`): string {

@@ -1,4 +1,8 @@
-"""V2.2: Reddit and Threads inside the shared pipeline, the Mini App API and the classic bot.
+"""Reddit and Threads inside the shared pipeline, the Mini App API and the classic bot.
+
+V2.3: Reddit downloading is intentionally disabled. Reddit links are recognised but not
+collected, exactly like Threads. The pipeline tests below opt in to the dormant Reddit
+extractor (``enabled=True``) so it stays working for a future re-enable.
 
 Offline: yt-dlp is replaced by the scripted stand-in and Telegram by the recording session.
 """
@@ -12,6 +16,7 @@ import pytest
 
 from app.database import JobStatus
 from app.downloaders import ErrorCode, LinkParser, RedditAdapter, ThreadsAdapter
+from app.downloaders.reddit import MSG_DISABLED
 from app.services.downloads import DownloadService, PipelineConfig
 from app.utils.redact import redact
 from tests.conftest import requires_ffmpeg
@@ -34,7 +39,10 @@ async def service(repos, settings, storage, captions, media_tools):
     svc = DownloadService(
         repos=repos,
         parser=LinkParser(
-            [RedditAdapter(command=[sys.executable, str(FAKE)]), ThreadsAdapter(extractors=())]
+            [
+                RedditAdapter(command=[sys.executable, str(FAKE)], enabled=True),
+                ThreadsAdapter(extractors=()),
+            ]
         ),
         media_tools=media_tools,
         storage=storage,
@@ -89,6 +97,36 @@ async def test_failed_reddit_job_is_recorded_and_retryable(service, repos):
     await service.wait_idle()
 
 
+async def test_a_pre_v23_reddit_job_fails_once_without_running_ytdlp(
+    repos, settings, storage, captions, media_tools, tmp_path
+):
+    """A Reddit job left over from V2.2 is refused cleanly when resumed: no yt-dlp process,
+    no automatic retries (UNSUPPORTED is not transient)."""
+    marker = tmp_path / "ytdlp-ran"
+    svc = DownloadService(
+        repos=repos,
+        parser=LinkParser(
+            [RedditAdapter(command=[sys.executable, "-c", f"open({str(marker)!r}, 'w')"])]
+        ),
+        media_tools=media_tools,
+        storage=storage,
+        settings=settings,
+        captions=captions,
+        config=PipelineConfig(),
+        redactor=redact,
+        retry_delays=(0, 0),
+    )
+    try:
+        job = await run(svc, REDDIT)
+    finally:
+        await svc.shutdown()
+    assert job.job_status == JobStatus.FAILED
+    assert job.error_code == ErrorCode.UNSUPPORTED
+    assert job.error_message == MSG_DISABLED
+    assert job.attempts == 1
+    assert not marker.exists()
+
+
 async def test_a_resumed_threads_job_fails_cleanly(service):
     job = await run(service, THREADS)
     assert job.job_status == JobStatus.FAILED
@@ -115,18 +153,19 @@ async def test_bootstrap_lists_five_platforms_honestly(no_threads: Env) -> None:
     boot = await (await no_threads.get("/api/bootstrap")).json()
     by_key = {p["key"]: p for p in boot["platforms"]}
     assert list(by_key) == ["tiktok", "instagram", "x", "reddit", "threads"]
-    assert by_key["reddit"]["available"] is True
+    assert [k for k, p in by_key.items() if p["available"]] == ["tiktok", "instagram", "x"]
+    assert by_key["reddit"]["note"] == MSG_DISABLED
     assert by_key["threads"]["available"] is False and "yet" in by_key["threads"]["note"]
 
 
-async def test_inspect_detects_reddit_and_flags_threads(no_threads: Env) -> None:
+async def test_inspect_detects_and_flags_reddit_and_threads(no_threads: Env) -> None:
     res = await no_threads.post("/api/links/inspect", {"text": f"{REDDIT} {THREADS}"})
     links = (await res.json())["links"]
     assert [(link["platform"], link["platform_name"]) for link in links] == [
         ("reddit", "Reddit"),
         ("threads", "Threads"),
     ]
-    assert links[0]["unavailable"] is None
+    assert links[0]["unavailable"] == MSG_DISABLED
     assert "can't be collected yet" in links[1]["unavailable"]
 
 
@@ -137,12 +176,28 @@ async def test_threads_only_submission_is_refused_without_a_job(no_threads: Env)
     assert no_threads.started == []  # type: ignore[attr-defined]
 
 
-async def test_mixed_submission_collects_reddit_and_reports_threads(no_threads: Env) -> None:
-    res = await no_threads.post("/api/jobs", {"text": f"{REDDIT}\n{THREADS}"})
+async def test_reddit_submission_is_refused_without_a_job_or_failure(no_threads: Env) -> None:
+    res = await no_threads.post("/api/jobs", {"text": REDDIT})
+    assert res.status == 400
+    error = (await res.json())["error"]
+    assert error["code"] == "platform_unavailable" and error["message"] == MSG_DISABLED
+    assert no_threads.started == []  # type: ignore[attr-defined]
+    repos = no_threads.ctx.app.repos
+    assert await repos.jobs.count_by_status([s.value for s in JobStatus]) == 0
+    assert await repos.events.recent(10) == []  # nothing logged as an error
+    dash = await (await no_threads.get("/api/dashboard")).json()
+    assert dash["counts"]["failed_jobs"] == 0  # no unread failure badge
+
+
+async def test_mixed_submission_collects_supported_links_and_reports_the_rest(
+    no_threads: Env,
+) -> None:
+    tiktok = "https://www.tiktok.com/@someone/video/7000000000000000042"
+    res = await no_threads.post("/api/jobs", {"text": f"{REDDIT}\n{THREADS}\n{tiktok}"})
     assert res.status == 201
     data = await res.json()
-    assert [j["platform"] for j in data["jobs"]] == ["reddit"]
-    assert data["unavailable"][0]["platform"] == "threads"
+    assert [j["platform"] for j in data["jobs"]] == ["tiktok"]
+    assert [u["platform"] for u in data["unavailable"]] == ["reddit", "threads"]
     assert len(no_threads.started) == 1  # type: ignore[attr-defined]
 
 
@@ -176,19 +231,20 @@ async def test_diagnostics_cover_the_new_platforms(no_threads: Env) -> None:
     d = await (await no_threads.get("/api/diagnostics")).json()
     names = {p["name"] for p in d["platforms"]}
     assert {"Reddit", "Threads"} <= names
-    threads = next(p for p in d["platforms"] if p["name"] == "Threads")
-    assert threads["category"] != "operational"  # never advertised as working
+    for name in ("Reddit", "Threads"):
+        p = next(p for p in d["platforms"] if p["name"] == name)
+        assert p["category"] != "operational"  # never advertised as working
 
 
 # ---- classic bot -------------------------------------------------------------------------
 
 
-async def test_bot_collects_reddit_links(bot_env) -> None:  # noqa: F811
+async def test_bot_explains_reddit_links_without_creating_a_job(bot_env) -> None:  # noqa: F811
     await bot_env.send(f"look at this {REDDIT}")
-    assert len(bot_env.started) == 1
-    job = await bot_env.app.repos.jobs.require(bot_env.started[0])
-    assert job.platform == "reddit"
-    assert "Reddit" in texts(bot_env.session)[-1]
+    assert bot_env.started == []
+    assert await bot_env.app.repos.jobs.count_by_status([s.value for s in JobStatus]) == 0
+    last = texts(bot_env.session)[-1]
+    assert "Reddit link recognised" in last and "not currently supported" in last
 
 
 async def test_bot_explains_threads_links_without_creating_a_job(bot_env) -> None:  # noqa: F811

@@ -16,7 +16,7 @@ from app.utils.text import esc, truncate
 router = Routes("submit")
 
 HINT = (
-    "📎 Send me a <b>TikTok</b>, <b>Instagram</b>, <b>X (Twitter)</b> or <b>Reddit</b> video "
+    "📎 Send me a <b>TikTok</b>, <b>Instagram</b> or <b>X (Twitter)</b> video "
     "link to collect it — share it from the app or paste it here.\nOpen /menu for the dashboard."
 )
 
@@ -39,8 +39,8 @@ async def on_text(message: Message, app: AppContext) -> None:
             await p.send_temp(
                 message.chat.id,
                 f"🚫 <b>Unsupported link</b>\n<code>{esc(truncate(rejected[0], 200))}</code>\n\n"
-                "RepostKit supports TikTok videos, Instagram Reels / video posts, "
-                "X (Twitter) posts with video and Reddit-hosted videos.",
+                "RepostKit supports TikTok videos, Instagram Reels / video posts and "
+                "X (Twitter) posts with video.",
             )
         else:
             await p.send_temp(message.chat.id, HINT)

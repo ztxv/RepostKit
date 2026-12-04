@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import date, timedelta
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -35,6 +35,7 @@ from app.services.publishing import (
 from app.services.settings import AppSettings, SettingsService
 from app.services.storage import CleanupService
 from app.utils.redact import redact
+from app.utils.timeutil import utcnow
 from tests.conftest import create_item
 from tests.fake_instagram import IG_USER, TOKEN, FakePublisher, FakeTransport
 from tests.mocked_bot import BOT_TOKEN
@@ -406,10 +407,13 @@ async def test_auth_error_during_publish_marks_connection_expired(svc, repos, st
 
 
 async def test_token_expiry_warnings(repos, storage, fake):
-    soon = make_service(repos, storage, fake, token_expires_at=date.today() + timedelta(days=3))
+    # The service counts days from the UTC date; using the machine's local date here made
+    # the test fail every evening in time zones west of UTC.
+    today = utcnow().date()
+    soon = make_service(repos, storage, fake, token_expires_at=today + timedelta(days=3))
     status = await soon.connection_status()
     assert status.state == UNVERIFIED and any("expires in 3" in w for w in status.warnings)
-    past = make_service(repos, storage, fake, token_expires_at=date.today() - timedelta(days=1))
+    past = make_service(repos, storage, fake, token_expires_at=today - timedelta(days=1))
     assert (await past.connection_status()).state == AUTH_EXPIRED
 
 

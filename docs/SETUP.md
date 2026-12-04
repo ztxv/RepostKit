@@ -122,8 +122,7 @@ described in the Bot API documentation.
 
 ## 8. Optional: cookies for content that needs your login
 
-Some Instagram content is only available when logged in, and Reddit sometimes refuses
-logged-out access from servers and VPNs. If you are entitled to it (e.g.
+Some Instagram content is only available when logged in. If you are entitled to it (e.g.
 your own account), export cookies in Netscape format with a browser extension, save them as
 `cookies.txt` in the RepostKit folder (git-ignored) and set `YTDLP_COOKIES_FILE=./cookies.txt`.
 Cookies are credentials: keep the file private, and expect them to expire.
@@ -169,21 +168,13 @@ restart. Without them, everything else works as before.
 Protected or age-restricted posts fail with "requires a login" (RepostKit doesn't bypass
 it); deleted posts fail with "not found". Both keep the link for **🔁 Retry**.
 
-### Testing Reddit (V2.2)
+### Checking Reddit links (V2.3)
 
-1. In the Reddit app tap **Share → Copy link** on a post with a Reddit-hosted video (or
-   **Share → Telegram → your bot**) and send it. `reddit.com/r/…/comments/…`, `redd.it/…`,
-   `…/s/…` share links and `v.redd.it/…` all work.
-2. The card shows **Source: 👽 Reddit** and the poster as `u/<name>`. Play it: the video
-   should have sound if the original does (FFmpeg merges Reddit's separate audio).
-3. Share the same post in another form (e.g. `redd.it/<id>`) → **♻️ Video already exists**.
-4. Share a text or image post → "doesn't contain a Reddit-hosted video", with no job left
-   behind.
-5. Optional automated check (real network, read-only):
-   `REPOSTKIT_LIVE_REDDIT_URL=https://www.reddit.com/r/<sub>/comments/<id>/ pytest -m live -k reddit -v`.
-
-If every Reddit link fails with "Reddit asked for a login", Reddit is refusing your
-network; see [TROUBLESHOOTING.md → Reddit](TROUBLESHOOTING.md#reddit).
+Reddit downloading is intentionally disabled. Send any Reddit link (for example
+`reddit.com/r/…/comments/…` or `redd.it/…`): the bot replies **👽 Reddit link
+recognised** with "Video downloading from Reddit is not currently supported by RepostKit."
+No job appears in Activity and the failure badge doesn't change. The Mini App's **Add
+video** sheet shows the same note and keeps **Collect** disabled for Reddit-only text.
 
 ### Testing Save Video in the Mini App (V2.2)
 

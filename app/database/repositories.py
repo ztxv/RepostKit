@@ -499,15 +499,34 @@ class JobRepository:
         return cur.rowcount == 1
 
     async def list_by_status(
-        self, statuses: Iterable[str], limit: int = 10, offset: int = 0
+        self,
+        statuses: Iterable[str],
+        limit: int = 10,
+        offset: int = 0,
+        *,
+        updated_after: str | None = None,
     ) -> list[Job]:
         statuses = list(statuses)
         rows = await self.db.fetchall(
             f"SELECT * FROM jobs WHERE status IN ({_placeholders(statuses)}) "
-            "ORDER BY id DESC LIMIT ? OFFSET ?",
-            (*statuses, limit, offset),
+            "AND (? IS NULL OR updated_at > ?) ORDER BY id DESC LIMIT ? OFFSET ?",
+            (*statuses, updated_after, updated_after, limit, offset),
         )
         return [Job.from_row(r) for r in rows]
+
+    async def dismiss_finished(self) -> int:
+        """Acknowledge every failed or duplicate job at once (V2.3). Active jobs, completed
+        jobs and their media are untouched. Returns how many were dismissed."""
+        cur = await self.db.execute(
+            "UPDATE jobs SET status = ?, updated_at = ? WHERE status IN (?, ?)",
+            (
+                JobStatus.DISMISSED.value,
+                now_iso(),
+                JobStatus.FAILED.value,
+                JobStatus.DUPLICATE.value,
+            ),
+        )
+        return int(cur.rowcount or 0)
 
     async def count_by_status(self, statuses: Iterable[str]) -> int:
         statuses = list(statuses)
@@ -690,11 +709,22 @@ class EventRepository:
             (now_iso(), level, kind, message[:1000], media_id, job_id),
         )
 
-    async def recent(self, limit: int = 20, offset: int = 0) -> list[Event]:
+    async def recent(
+        self, limit: int = 20, offset: int = 0, *, after: str | None = None
+    ) -> list[Event]:
+        """Newest first; ``after`` (an ISO timestamp) hides older entries."""
         rows = await self.db.fetchall(
-            "SELECT * FROM events ORDER BY id DESC LIMIT ? OFFSET ?", (limit, offset)
+            "SELECT * FROM events WHERE (? IS NULL OR created_at > ?) "
+            "ORDER BY id DESC LIMIT ? OFFSET ?",
+            (after, after, limit, offset),
         )
         return [Event.from_row(r) for r in rows]
+
+    async def delete(self, event_id: int) -> bool:
+        """Remove one log entry (V2.3 "dismiss"). Events are a log only: no media, job or
+        publication refers to them."""
+        cur = await self.db.execute("DELETE FROM events WHERE id = ?", (event_id,))
+        return (cur.rowcount or 0) == 1
 
     async def last_of_kind(self, kind: str) -> Event | None:
         row = await self.db.fetchone(

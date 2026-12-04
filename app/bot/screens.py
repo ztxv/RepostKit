@@ -112,7 +112,7 @@ async def dashboard(app: AppContext) -> Screen:
         f"⚠️ Failed jobs: {failed}",
         f"💾 Storage used: {fmt_size(usage.media_total)}",
         "",
-        "<i>Share or paste a TikTok, Instagram, X or Reddit link to collect a video.</i>",
+        "<i>Share or paste a TikTok, Instagram or X link to collect a video.</i>",
     ]
     kb = InlineKeyboardBuilder()
     kb.row(
@@ -184,7 +184,7 @@ def review_empty() -> Screen:
     kb.row(HOME_BTN)
     return (
         "🎉 <b>Nothing to review</b>\n\nAll collected videos have been reviewed. "
-        "Share a TikTok, Instagram, X or Reddit link to collect more.",
+        "Share a TikTok, Instagram or X link to collect more.",
         kb.as_markup(),
     )
 
@@ -326,7 +326,7 @@ async def history(app: AppContext, page: int = 0) -> Screen:
 
 async def activity(app: AppContext) -> Screen:
     tz = app.settings.current.tz
-    events = await app.repos.events.recent(20)
+    events = await app.repos.events.recent(20, after=app.settings.current.activity_cleared_at)
     lines = ["🧾 <b>Activity Log</b> (latest 20)", ""]
     if not events:
         lines.append("<i>No activity yet.</i>")
@@ -778,11 +778,11 @@ async def diagnostics(app: AppContext) -> Screen:
 def help_screen() -> Screen:
     text = (
         f"❓ <b>{APP_NAME} Help</b>\n\n"
-        "<b>Collect:</b> share a TikTok, Instagram, X (Twitter) or Reddit link to this chat (from "
+        "<b>Collect:</b> share a TikTok, Instagram or X (Twitter) link to this chat (from "
         "the app's Share menu, or paste it). RepostKit downloads the video, stores the "
         "original, and sends you a preview with actions. X posts with several videos offer "
-        "➕ buttons to collect the others. Threads links are recognised but can't be "
-        "collected yet.\n\n"
+        "➕ buttons to collect the others. Reddit and Threads links are recognised, but "
+        "downloading from them isn't supported.\n\n"
         "<b>Review:</b> ✅ Approve (ready for posting later), 📅 Add to Queue, ✏️ Edit Caption, "
         "📥 Save Video (sends you the file and keeps it ⭐), 🚫 Reject (hide, recoverable), "
         "🗑️ Discard (delete files).\n\n"

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, fields, replace
+from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -123,6 +124,9 @@ class AppSettings:
     library_view: str = "grid"
     # V2.2 Mini App "Save Video" behaviour
     video_save_method: str = "telegram"
+    # V2.3 "Clear history": finished jobs and log entries up to this UTC instant are hidden
+    # from Activity (nothing is deleted). None = show everything.
+    activity_cleared_at: str | None = None
 
     def notify_mode(self, key: str) -> str:
         return getattr(self, key)
@@ -186,6 +190,14 @@ def validate_setting(key: str, value: Any) -> Any:
     elif key == "video_save_method":
         if value not in VIDEO_SAVE_METHODS:
             raise ValueError("invalid video save method")
+    elif key == "activity_cleared_at":
+        if value is not None:
+            try:
+                parsed = datetime.fromisoformat(str(value))
+            except ValueError as exc:
+                raise ValueError("invalid timestamp") from exc
+            if parsed.tzinfo is None:
+                raise ValueError("timestamp must include a timezone")
     elif key == "retention_days":
         if value not in RETENTION_CHOICES:
             raise ValueError("invalid retention period")

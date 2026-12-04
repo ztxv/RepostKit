@@ -8,7 +8,7 @@ import { openExternal } from "../lib/telegram";
 import { useToast } from "../lib/toast";
 import type { Job } from "../lib/types";
 import { SheetFrame } from "./sheet";
-import { Button, PlatformGlyph, Progress, Spinner } from "./ui";
+import { Button, IconButton, PlatformGlyph, Progress, Spinner } from "./ui";
 
 function jobTone(job: Job): string {
   if (job.active) return "active";
@@ -18,11 +18,30 @@ function jobTone(job: Job): string {
   return "";
 }
 
-export function JobRow({ job, onOpen }: { job: Job; onOpen?: () => void }) {
+/** One download. With ``onDismiss`` (finished jobs in Activity) it gets a dismiss button. */
+export function JobRow({ job, onOpen, onDismiss }: { job: Job; onOpen?: () => void; onDismiss?: () => void }) {
   const tone = jobTone(job);
   const pct = job.progress != null ? Math.round(job.progress * 100) : null;
+  const label = `${job.platform_name} job ${job.stage}`;
+  if (onDismiss)
+    return (
+      <div className="job has-dismiss">
+        <button type="button" className="job-main" onClick={onOpen} aria-label={label}>
+          <JobBody job={job} tone={tone} pct={pct} />
+        </button>
+        <IconButton icon={X} size="sm" label={`Dismiss ${job.platform_name} download`} className="row-dismiss" onClick={onDismiss} />
+      </div>
+    );
   return (
-    <button type="button" className="job" onClick={onOpen} aria-label={`${job.platform_name} job ${job.stage}`}>
+    <button type="button" className="job" onClick={onOpen} aria-label={label}>
+      <JobBody job={job} tone={tone} pct={pct} />
+    </button>
+  );
+}
+
+function JobBody({ job, tone, pct }: { job: Job; tone: string; pct: number | null }) {
+  return (
+    <>
       <span className={`job-ico ${tone}`}>
         {job.active ? (
           <PlatformGlyph platform={job.platform ?? ""} size={18} />
@@ -65,7 +84,7 @@ export function JobRow({ job, onOpen }: { job: Job; onOpen?: () => void }) {
           </span>
         )}
       </span>
-    </button>
+    </>
   );
 }
 

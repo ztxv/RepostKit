@@ -266,7 +266,7 @@ def test_other_platforms_keep_their_existing_arguments(tmp_path):
 
 
 async def test_reddit_download_collects_metadata(tmp_path):
-    adapter = RedditAdapter(command=[sys.executable, str(FAKE)])
+    adapter = RedditAdapter(command=[sys.executable, str(FAKE)], enabled=True)
     result = await adapter.download(DownloadRequest(url=CANON, workdir=tmp_path))
     assert result.source_id == "6rrwyj"  # the post ID, not the v.redd.it media ID
     assert result.creator == "Antw87"
@@ -277,7 +277,7 @@ async def test_reddit_download_collects_metadata(tmp_path):
 
 
 async def test_silent_reddit_video_is_recognised_as_silent(tmp_path):
-    adapter = RedditAdapter(command=[sys.executable, str(FAKE)])
+    adapter = RedditAdapter(command=[sys.executable, str(FAKE)], enabled=True)
     result = await adapter.download(
         DownloadRequest(url="https://www.reddit.com/comments/silent1/", workdir=tmp_path)
     )
@@ -297,7 +297,7 @@ async def test_silent_reddit_video_is_recognised_as_silent(tmp_path):
     ],
 )
 async def test_reddit_failures_are_explained(tmp_path, post, code, phrase):
-    adapter = RedditAdapter(command=[sys.executable, str(FAKE)])
+    adapter = RedditAdapter(command=[sys.executable, str(FAKE)], enabled=True)
     with pytest.raises(DownloadError) as err:
         await adapter.download(
             DownloadRequest(url=f"https://www.reddit.com/comments/{post}/", workdir=tmp_path)
@@ -307,7 +307,7 @@ async def test_reddit_failures_are_explained(tmp_path, post, code, phrase):
 
 
 async def test_missing_ffmpeg_is_blamed_only_when_merging_was_impossible(tmp_path, monkeypatch):
-    adapter = RedditAdapter(command=[sys.executable, str(FAKE)])
+    adapter = RedditAdapter(command=[sys.executable, str(FAKE)], enabled=True)
     url = "https://www.reddit.com/comments/noffmp/"
     monkeypatch.setattr(RedditAdapter, "can_merge", staticmethod(lambda request: False))
     with pytest.raises(DownloadError) as err:

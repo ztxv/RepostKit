@@ -29,7 +29,7 @@ body:
     attributes:
       label: RepostKit version
       description: Shown by `python -m app check` and in /health.
-      placeholder: "2.2.0"
+      placeholder: "2.3.0"
     validations:
       required: true
   - type: dropdown

@@ -6,7 +6,7 @@
 
 **Discover. Collect. Approve. Publish.**
 
-A self-hosted Telegram bot and Mini App for people who repost short videos. Share a TikTok, Instagram, X or Reddit link with your bot. RepostKit keeps the original on your machine and lets you review, caption, queue and save it from Telegram. When you confirm, it can also publish to Instagram through Meta's official API.
+A self-hosted Telegram bot and Mini App for people who repost short videos. Share a TikTok, Instagram or X link with your bot. RepostKit keeps the original on your machine and lets you review, caption, queue and save it from Telegram. When you confirm, it can also publish to Instagram through Meta's official API.
 
 [![CI](https://github.com/ztxv/RepostKit/actions/workflows/ci.yml/badge.svg)](https://github.com/ztxv/RepostKit/actions/workflows/ci.yml)
 ![Python 3.12–3.14](https://img.shields.io/badge/python-3.12%E2%80%933.14-3776AB?logo=python&logoColor=white)
@@ -59,6 +59,8 @@ Telegram, or both: they share the same data.
   status, sort by date, and browse as a grid or a list.
 - **Posting queue.** Drag to reorder and plan times. Reminders arrive with the video and
   caption ready, survive restarts and are never sent twice. Nothing posts on its own.
+  Times are shown in your timezone (pick one, or use your phone's, in Settings), with
+  daylight saving time handled automatically.
 - **Captions.** Presets with `{creator}`, `{platform}`, `{source_url}`,
   `{original_caption}` and `{community}`, reusable hashtag groups, a default or random
   preset, per-video edits and one-tap copy.
@@ -68,7 +70,8 @@ Telegram, or both: they share the same data.
   official Graph API, after a confirmation that shows the final caption and account.
   Duplicate-safe and restart-safe.
 - **Failure recovery.** Failed jobs keep their link and a plain-language reason. Transient
-  errors retry on their own. Interrupted jobs resume after a restart.
+  errors retry on their own. Interrupted jobs resume after a restart. Dismiss failures
+  one by one or all at once, and clear old activity, without touching your videos.
 - **Diagnostics.** `/health` checks Telegram, the database, storage, FFmpeg, yt-dlp and
   each platform. One tap exports a redacted report you can share safely.
 - **Owner only.** Only the Telegram user IDs you list can use it, in the chat and in the
@@ -81,15 +84,14 @@ Telegram, or both: they share the same data.
 | 🎵 TikTok | Implemented | Videos, including `vm.`/`vt.` short links |
 | 📸 Instagram | Implemented | Reels and video posts (a login may be needed; see [cookies](docs/PLATFORMS.md#cookies)) |
 | 𝕏 X (Twitter) | Implemented | Posts with video or GIF video, `t.co` links, posts with several videos |
-| 👽 Reddit | Implemented · configured but unverified | Reddit-hosted videos, with sound merged by FFmpeg, from post, `redd.it`, share and `v.redd.it` links. **New in 2.2** |
+| 👽 Reddit | Unsupported, links recognised | Nothing. Downloading was intentionally disabled in 2.3 (unreliable extraction, little demand). Links are recognised and answered with a short note; no job is created. |
 | 🧵 Threads | Unsupported, links recognised | Nothing yet. Threads only shows posts to signed-in visitors, and yt-dlp has no Threads extractor. **New in 2.2** |
 
 **Implemented** means built and covered by offline tests. None of these platforms was
-live-tested during V2.2 development. Reddit's link handling was checked against real
-Reddit responses, but a full download couldn't be confirmed from the development server,
-because Reddit asked that network to sign in. Every format, limitation and error message
-is listed in **[docs/PLATFORMS.md](docs/PLATFORMS.md)**, along with how to run the opt-in
-live tests on your own setup.
+live-tested during V2.2 development. Reddit and Threads links are recognised so they are
+never reported as unknown, but RepostKit doesn't download from them. Every format,
+limitation and error message is listed in **[docs/PLATFORMS.md](docs/PLATFORMS.md)**,
+along with how to run the opt-in live tests on your own setup.
 
 Extraction is powered by [yt-dlp](https://github.com/yt-dlp/yt-dlp). Each download is
 locked to its platform's extractor. When a platform changes and downloads start failing,
@@ -285,15 +287,15 @@ adds a Threads extractor.
 
 - Extraction depends on yt-dlp and on each platform. It can break without notice until
   yt-dlp catches up.
-- Instagram, and sometimes Reddit, refuse logged-out access. A cookies file from your own
-  account helps where you're entitled to the content. Reddit commonly refuses VPNs and
-  cloud servers.
-- Threads videos can't be collected (see [PLATFORMS.md](docs/PLATFORMS.md#threads)).
+- Instagram can refuse logged-out access. A cookies file from your own account helps
+  where you're entitled to the content.
+- Reddit and Threads videos can't be collected (see [PLATFORMS.md](docs/PLATFORMS.md)).
+  Reddit downloading was intentionally disabled in 2.3.
 - The standard Bot API uploads up to 50 MB. Larger originals stay on disk with a
   compressed preview, unless you run a local Bot API server.
 - Saving to Photos is always your own tap in Telegram. No bot or Mini App can write to
   your photo library.
-- Without FFmpeg there are no previews, and Instagram and Reddit audio can't be merged.
+- Without FFmpeg there are no previews, and Instagram audio can't be merged.
 - Instagram publishing is manual (tap and confirm), Reels only. Scheduled times send
   reminders, not posts.
 - The Mini App needs a public HTTPS address that you provide. It refreshes by polling,
@@ -308,7 +310,7 @@ adds a Threads extractor.
 | [Platforms](docs/PLATFORMS.md) | Link formats, status, limitations and live tests per platform |
 | [Mini App](docs/MINI_APP.md) | Tunnels, BotFather, Save Video, security model, frontend development |
 | [Instagram publishing](docs/INSTAGRAM_PUBLISHING.md) | Meta app, tokens and the publishing state machine |
-| [Troubleshooting](docs/TROUBLESHOOTING.md) | Errors and fixes, including Reddit and Save Video |
+| [Troubleshooting](docs/TROUBLESHOOTING.md) | Errors and fixes, including Save Video |
 | [Architecture](docs/ARCHITECTURE.md) | Code map, pipeline, delivery, adding a platform, schema history |
 | [Roadmap](docs/ROADMAP.md) · [Changelog](CHANGELOG.md) | What's done and what might come next |
 | [Contributing](CONTRIBUTING.md) · [Security policy](SECURITY.md) | How to help and how to report issues |
@@ -322,12 +324,13 @@ pytest                  # offline: mocked yt-dlp and Telegram, real FFmpeg when 
 pytest -m live -v       # optional real downloads, see docs/PLATFORMS.md
 
 cd frontend && npm ci
+npm test                # unit tests (Node's built-in runner)
 npm run build           # type-check and build into app/web/static (committed)
 npm run test:e2e        # Playwright against a seeded dev server, 320 px to 1280 px
 ```
 
-CI runs lint, the test suite on Python 3.12–3.14, a Docker build and the frontend build
-and end-to-end tests. See [CONTRIBUTING.md](CONTRIBUTING.md).
+CI runs lint, the test suite on Python 3.12–3.14, a Docker build and the frontend unit
+tests, build and end-to-end tests. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 

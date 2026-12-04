@@ -1987,6 +1987,35 @@ button.cell:active {
   gap: 8px;
   margin-top: 10px;
 }
+/* V2.3: rows with an inline dismiss button (Activity). */
+.job.has-dismiss,
+.event.has-dismiss {
+  align-items: flex-start;
+  gap: 2px;
+  padding: 0;
+}
+.job-main,
+.event-main {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  gap: 12px;
+  text-align: left;
+}
+.job-main {
+  padding: 12px 0;
+}
+.event-main {
+  padding: 11px 0;
+}
+.row-dismiss {
+  flex: none;
+  margin: 6px -8px 0 0;
+  color: var(--text-3);
+}
+.event .row-dismiss {
+  margin-top: 4px;
+}
 .event {
   display: flex;
   gap: 12px;

@@ -141,9 +141,12 @@ def card_text(
     if item.files_deleted:
         lines.append("<i>Files have been deleted from storage.</i>")
     elif item.preview_path:
+        if item.preview_size is not None and item.preview_size < item.file_size:
+            kind = f"a compressed preview ({fmt_size(item.preview_size)})"
+        else:  # converted for compatibility (e.g. from HEVC/VP9), not to save space
+            kind = f"an H.264 copy made for compatibility ({fmt_size(item.preview_size)})"
         lines.append(
-            f"<i>ℹ️ Showing a compressed preview ({fmt_size(item.preview_size)}). "
-            f"The original ({fmt_size(item.file_size)}) is stored locally.</i>"
+            f"<i>ℹ️ Showing {kind}. The original ({fmt_size(item.file_size)}) is stored locally.</i>"
         )
     elif item.preview_note:
         lines.append(

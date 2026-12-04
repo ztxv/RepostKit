@@ -1,12 +1,15 @@
-import { Activity as ActivityIcon, CircleAlert, Download, History, Info, Plus } from "lucide-react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Activity as ActivityIcon, CheckCheck, CircleAlert, Download, Eraser, History, Info, Plus, X } from "lucide-react";
 import { useState } from "react";
 import { useAddVideo } from "../components/AddVideo";
 import { JobRow, useJobSheet } from "../components/jobs";
-import { Button, EmptyState, ErrorState, ListSkeleton, Screen, Section, Segmented } from "../components/ui";
-import { get } from "../lib/api";
-import { dateTime, relative } from "../lib/format";
+import { useConfirm } from "../components/sheet";
+import { Button, EmptyState, ErrorState, IconButton, ListSkeleton, Screen, Section, Segmented } from "../components/ui";
+import { del, errorMessage, get, post } from "../lib/api";
+import { dateTime, plural, relative } from "../lib/format";
 import { useNav } from "../lib/nav";
-import { useActivity } from "../lib/queries";
+import { keys, useActivity } from "../lib/queries";
+import { useToast } from "../lib/toast";
 import type { Activity as ActivityData, EventItem } from "../lib/types";
 
 export function Activity({ enter }: { enter?: string }) {
@@ -41,9 +44,90 @@ export function Activity({ enter }: { enter?: string }) {
   );
 }
 
+/**
+ * Activity housekeeping (V2.3). Dismissing only acknowledges failed/duplicate downloads, and
+ * clearing only hides old entries: videos, captions, favourites, the queue, publications and
+ * downloads in progress are never affected.
+ */
+function useActivityActions() {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const confirm = useConfirm();
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: keys.activity });
+    void qc.invalidateQueries({ queryKey: keys.dashboard });
+  };
+  const dismissJob = useMutation({
+    mutationFn: (id: number) => post(`api/jobs/${id}/dismiss`),
+    onMutate: (id) => {
+      // Immediate feedback: drop the row and update the counter before the server answers.
+      const prev = qc.getQueryData<ActivityData>(keys.activity);
+      if (prev) {
+        const job = prev.recent.find((j) => j.id === id);
+        qc.setQueryData<ActivityData>(keys.activity, {
+          ...prev,
+          recent: prev.recent.filter((j) => j.id !== id),
+          failed_count: Math.max(0, prev.failed_count - (job?.status === "FAILED" ? 1 : 0)),
+        });
+      }
+      return { prev };
+    },
+    onError: (e, _id, ctx) => {
+      if (ctx?.prev) qc.setQueryData(keys.activity, ctx.prev);
+      toast.error(errorMessage(e));
+    },
+    onSettled: refresh,
+  });
+  const dismissAll = useMutation({
+    mutationFn: () => post<{ dismissed: number }>("api/activity/dismiss-all"),
+    onSuccess: (r) => toast.success(r.dismissed ? `Dismissed ${plural(r.dismissed, "download")}` : "Nothing to dismiss"),
+    onError: (e) => toast.error(errorMessage(e)),
+    onSettled: refresh,
+  });
+  const clear = useMutation({
+    mutationFn: () => post<{ dismissed: number }>("api/activity/clear"),
+    onSuccess: () => toast.success("History cleared"),
+    onError: (e) => toast.error(errorMessage(e)),
+    onSettled: refresh,
+  });
+  const askDismissAll = async (count: number) => {
+    if (
+      await confirm({
+        title: `Dismiss ${plural(count, "failed download")}?`,
+        text: "They're marked as read and leave this list. Your videos and the queue aren't affected.",
+        confirm: "Dismiss all",
+      })
+    )
+      dismissAll.mutate();
+  };
+  const askClear = async (onDone?: () => void) => {
+    if (
+      await confirm({
+        title: "Clear activity history?",
+        text: "Hides finished downloads and history entries up to now, and dismisses failed downloads. Videos, captions, favourites, the queue, publications and downloads in progress are kept.",
+        confirm: "Clear history",
+        danger: true,
+      })
+    )
+      clear.mutate(undefined, { onSuccess: () => onDone?.() });
+  };
+  return { dismissJob, dismissAll, clear, askDismissAll, askClear, refresh };
+}
+
+function ClearHistoryButton({ actions, onDone }: { actions: ReturnType<typeof useActivityActions>; onDone?: () => void }) {
+  return (
+    <div className="section">
+      <Button variant="ghost" block icon={Eraser} loading={actions.clear.isPending} onClick={() => void actions.askClear(onDone)}>
+        Clear history
+      </Button>
+    </div>
+  );
+}
+
 function Downloads({ d }: { d: ActivityData }) {
   const openJob = useJobSheet();
   const add = useAddVideo();
+  const actions = useActivityActions();
   const failed = d.recent.filter((j) => j.status === "FAILED");
   const others = d.recent.filter((j) => j.status !== "FAILED");
   if (!d.active.length && !d.recent.length)
@@ -71,10 +155,18 @@ function Downloads({ d }: { d: ActivityData }) {
         </Section>
       )}
       {failed.length > 0 && (
-        <Section title="Needs attention">
+        <Section
+          title="Needs attention"
+          action={
+            <button type="button" className="link-btn" disabled={actions.dismissAll.isPending} onClick={() => void actions.askDismissAll(d.failed_count || failed.length)}>
+              <CheckCheck size={15} style={{ verticalAlign: -2, marginRight: 4 }} aria-hidden />
+              Dismiss all
+            </button>
+          }
+        >
           <div className="card" style={{ padding: "0 14px" }}>
             {failed.map((j) => (
-              <JobRow key={j.id} job={j} onOpen={() => openJob(j.id)} />
+              <JobRow key={j.id} job={j} onOpen={() => openJob(j.id)} onDismiss={() => actions.dismissJob.mutate(j.id)} />
             ))}
           </div>
         </Section>
@@ -83,11 +175,12 @@ function Downloads({ d }: { d: ActivityData }) {
         <Section title="Recent">
           <div className="card" style={{ padding: "0 14px" }}>
             {others.map((j) => (
-              <JobRow key={j.id} job={j} onOpen={() => openJob(j.id)} />
+              <JobRow key={j.id} job={j} onOpen={() => openJob(j.id)} onDismiss={j.status === "DUPLICATE" ? () => actions.dismissJob.mutate(j.id) : undefined} />
             ))}
           </div>
         </Section>
       )}
+      {d.recent.length > 0 && <ClearHistoryButton actions={actions} />}
     </>
   );
 }
@@ -96,60 +189,89 @@ function Events({ first }: { first: ActivityData }) {
   const [page, setPage] = useState(0);
   const nav = useNav();
   const openJob = useJobSheet();
+  const toast = useToast();
+  const actions = useActivityActions();
   const [older, setOlder] = useState<EventItem[]>([]);
+  const [removed, setRemoved] = useState<Set<number>>(() => new Set());
   const [moreAvailable, setMoreAvailable] = useState<boolean | null>(null);
   const [loading, setLoading] = useState(false);
   const seen = new Set(first.events.map((e) => e.id));
-  const events = [...first.events, ...older.filter((e) => !seen.has(e.id))];
+  const events = [...first.events, ...older.filter((e) => !seen.has(e.id))].filter((e) => !removed.has(e.id));
   const hasMore = moreAvailable ?? first.events_more;
+  const dismiss = async (id: number) => {
+    setRemoved((r) => new Set(r).add(id));
+    try {
+      await del(`api/events/${id}`);
+    } catch (e) {
+      setRemoved((r) => {
+        const next = new Set(r);
+        next.delete(id);
+        return next;
+      });
+      toast.error(errorMessage(e));
+    } finally {
+      actions.refresh();
+    }
+  };
   if (!events.length) return <EmptyState icon={History} title="No history yet" text="Collected videos, status changes and errors are listed here." />;
   return (
-    <Section>
-      <div className="card" style={{ padding: "0 14px" }}>
-        {events.map((e) => (
-          <button
-            type="button"
-            key={e.id}
-            className="event"
-            style={{ width: "100%", textAlign: "left" }}
-            disabled={!e.media_id && !e.job_id}
-            onClick={() => {
-              if (e.media_id) nav.push({ name: "media", id: e.media_id });
-              else if (e.job_id) openJob(e.job_id);
-            }}
-          >
-            <span className={`event-ico${e.level === "error" ? " error" : ""}`}>{e.level === "error" ? <CircleAlert size={16} /> : <Info size={16} />}</span>
-            <span className="grow">
-              <span style={{ display: "block", fontSize: 14 }}>{e.message}</span>
-              <span className="faint tiny" title={dateTime(e.created_at)}>
-                {relative(e.created_at)}
-              </span>
-            </span>
-          </button>
-        ))}
-      </div>
-      {hasMore && (
-        <div className="row" style={{ justifyContent: "center", padding: 16 }}>
-          <Button
-            variant="secondary"
-            size="sm"
-            loading={loading}
-            onClick={async () => {
-              const next = page + 1;
-              setLoading(true);
-              const res = await get<ActivityData>(`api/activity?events_page=${next}`).catch(() => null);
-              setLoading(false);
-              if (res) {
-                setOlder((o) => [...o, ...res.events]);
-                setMoreAvailable(res.events_more);
-                setPage(next);
-              }
-            }}
-          >
-            Show older
-          </Button>
+    <>
+      <Section>
+        <div className="card" style={{ padding: "0 14px" }}>
+          {events.map((e) => (
+            <div className="event has-dismiss" key={e.id}>
+              <button
+                type="button"
+                className="event-main"
+                disabled={!e.media_id && !e.job_id}
+                onClick={() => {
+                  if (e.media_id) nav.push({ name: "media", id: e.media_id });
+                  else if (e.job_id) openJob(e.job_id);
+                }}
+              >
+                <span className={`event-ico${e.level === "error" ? " error" : ""}`}>{e.level === "error" ? <CircleAlert size={16} /> : <Info size={16} />}</span>
+                <span className="grow">
+                  <span style={{ display: "block", fontSize: 14 }}>{e.message}</span>
+                  <span className="faint tiny" title={dateTime(e.created_at)}>
+                    {relative(e.created_at)}
+                  </span>
+                </span>
+              </button>
+              <IconButton icon={X} size="sm" label="Dismiss entry" className="row-dismiss" onClick={() => void dismiss(e.id)} />
+            </div>
+          ))}
         </div>
-      )}
-    </Section>
+        {hasMore && (
+          <div className="row" style={{ justifyContent: "center", padding: 16 }}>
+            <Button
+              variant="secondary"
+              size="sm"
+              loading={loading}
+              onClick={async () => {
+                const next = page + 1;
+                setLoading(true);
+                const res = await get<ActivityData>(`api/activity?events_page=${next}`).catch(() => null);
+                setLoading(false);
+                if (res) {
+                  setOlder((o) => [...o, ...res.events]);
+                  setMoreAvailable(res.events_more);
+                  setPage(next);
+                }
+              }}
+            >
+              Show older
+            </Button>
+          </div>
+        )}
+      </Section>
+      <ClearHistoryButton
+        actions={actions}
+        onDone={() => {
+          setOlder([]);
+          setMoreAvailable(null);
+          setPage(0);
+        }}
+      />
+    </>
   );
 }

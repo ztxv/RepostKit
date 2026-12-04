@@ -55,7 +55,7 @@ from app.services.settings import (
     validate_setting,
 )
 from app.services.storage import RETENTION_ELIGIBLE, StorageError
-from app.utils.timeutil import from_iso, parse_when, utcnow
+from app.utils.timeutil import from_iso, now_iso, parse_when, utcnow
 from app.web.auth import AuthError, verify_init_data
 from app.web.delivery import DeliveryRateLimited
 from app.web.serialize import (
@@ -782,7 +782,7 @@ async def submit_jobs(request: web.Request) -> web.Response:
         raise ApiError(
             400,
             "no_link",
-            "No supported link found. Paste a TikTok, Instagram, X (Twitter) or Reddit video link.",
+            "No supported link found. Paste a TikTok, Instagram or X (Twitter) video link.",
             rejected=rejected[:5],
         )
     unavailable: list[dict[str, str]] = []
@@ -815,11 +815,14 @@ async def activity(request: web.Request) -> web.Response:
     ctx = get_ctx(request)
     repos = ctx.app.repos
     page = query_int(request, "events_page", 0, 0, 200)
+    cleared = ctx.app.settings.current.activity_cleared_at
     active = await repos.jobs.active()
     recent = await repos.jobs.list_by_status(
-        [JobStatus.FAILED.value, JobStatus.DUPLICATE.value, JobStatus.DONE.value], limit=30
+        [JobStatus.FAILED.value, JobStatus.DUPLICATE.value, JobStatus.DONE.value],
+        limit=30,
+        updated_after=cleared,
     )
-    events = await repos.events.recent(40, offset=page * 40)
+    events = await repos.events.recent(40, offset=page * 40, after=cleared)
     return json_response(
         {
             "active": [job_dict(j, ctx.progress) for j in active],
@@ -866,6 +869,35 @@ async def dismiss_job(request: web.Request) -> web.Response:
     job_id = int_param(request, "id")
     if not await ctx.app.downloads.dismiss(job_id):
         raise ApiError(409, "not_dismissable", "Active jobs can't be dismissed.")
+    return json_response({"ok": True})
+
+
+# V2.3 activity management. These only change job status (FAILED/DUPLICATE -> DISMISSED),
+# remove log entries or hide old entries; media, captions, favourites, the queue,
+# publications and active jobs are never touched.
+
+
+@routes.post("/api/activity/dismiss-all")
+async def dismiss_all_jobs(request: web.Request) -> web.Response:
+    ctx = get_ctx(request)
+    return json_response({"dismissed": await ctx.app.downloads.dismiss_all()})
+
+
+@routes.post("/api/activity/clear")
+async def clear_activity(request: web.Request) -> web.Response:
+    """Dismiss all failures and hide every finished job and log entry up to now."""
+    ctx = get_ctx(request)
+    dismissed = await ctx.app.repos.jobs.dismiss_finished()
+    cleared_at = now_iso()
+    await ctx.app.settings.update(activity_cleared_at=cleared_at)
+    return json_response({"dismissed": dismissed, "cleared_at": cleared_at})
+
+
+@routes.delete("/api/events/{id}")
+async def dismiss_event(request: web.Request) -> web.Response:
+    ctx = get_ctx(request)
+    if not await ctx.app.repos.events.delete(int_param(request, "id")):
+        raise ApiError(404, "not_found", "That entry no longer exists.")
     return json_response({"ok": True})
 
 

@@ -1,5 +1,12 @@
 """Reddit adapter (Reddit-hosted videos, including GIF-style silent videos).
 
+Status (V2.3): **downloading is intentionally disabled.** Extraction proved unreliable
+(Reddit refuses logged-out access from many networks) and demand was limited, so Reddit
+now behaves like Threads: links are recognised and normalised, and RepostKit answers with
+a short "not supported" note instead of starting a job. No yt-dlp or FFmpeg process runs,
+no job is created and nothing is counted as a failure. The extraction code below is kept
+intact so support can be restored by setting ``DOWNLOADS_ENABLED = True``.
+
 Extraction is done by yt-dlp's built-in Reddit extractor. Recognised forms::
 
     reddit.com / www. / old. / new. / np. / m. / sh.reddit.com:
@@ -78,6 +85,10 @@ MSG_FFMPEG = (
     "Install FFmpeg (see README) and retry."
 )
 MSG_PROCESSING = "Reddit is still processing this video. Try again in a few minutes."
+MSG_DISABLED = "Video downloading from Reddit is not currently supported by RepostKit."
+
+# V2.3: Reddit links are recognised, but not downloaded (see the module docstring).
+DOWNLOADS_ENABLED = False
 
 
 def post_url(post_id: str) -> str:
@@ -93,6 +104,14 @@ class RedditAdapter(YtDlpAdapter):
     creator_fields = ("uploader",)
     # Only Reddit itself: never follow a link post to an arbitrary site (SSRF safety).
     extractors = ("reddit",)
+
+    def __init__(self, command: list[str] | None = None, enabled: bool | None = None) -> None:
+        super().__init__(command)
+        # Injectable for tests of the (dormant) extraction path.
+        self.enabled = DOWNLOADS_ENABLED if enabled is None else enabled
+
+    def unavailable_reason(self) -> str | None:
+        return None if self.enabled else MSG_DISABLED
 
     def parse(self, host: str, path: str, original_url: str) -> ParsedLink:
         if host == "v.redd.it":
@@ -153,6 +172,12 @@ class RedditAdapter(YtDlpAdapter):
     async def download(
         self, request: DownloadRequest, progress: ProgressCallback | None = None
     ) -> DownloadResult:
+        if not self.enabled:
+            # Only reachable for a job created before V2.3 or via a t.co link that turned out
+            # to point at Reddit; it is refused without running yt-dlp and never retried.
+            raise DownloadError(
+                ErrorCode.UNSUPPORTED, "Reddit downloads are disabled", MSG_DISABLED
+            )
         try:
             return await super().download(request, progress)
         except DownloadError as exc:
@@ -173,4 +198,11 @@ def reddit_error(exc: DownloadError, *, can_merge: bool = True) -> DownloadError
     return exc
 
 
-__all__ = ["RedditAdapter", "classify_error", "post_url", "reddit_error"]
+__all__ = [
+    "DOWNLOADS_ENABLED",
+    "MSG_DISABLED",
+    "RedditAdapter",
+    "classify_error",
+    "post_url",
+    "reddit_error",
+]
