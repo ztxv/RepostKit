@@ -80,7 +80,7 @@ export function AddVideoSheet({ close, initial = "" }: { close: () => void; init
       }
     >
       <label className="label" htmlFor="add-text">
-        Paste a TikTok, Instagram, X (Twitter) or Reddit link — or a message containing several.
+        Paste a TikTok, Instagram or X (Twitter) link — or a message containing several.
       </label>
       <textarea
         id="add-text"
@@ -163,7 +163,7 @@ export function AddVideoSheet({ close, initial = "" }: { close: () => void; init
               <Link2 size={17} />
             </span>
             <div className="grow small muted">
-              {rejected.length ? "That link isn't a supported video link." : "No supported link found yet."} Supported: TikTok, Instagram Reels/posts, X (Twitter) posts and Reddit videos.
+              {rejected.length ? "That link isn't a supported video link." : "No supported link found yet."} Supported: TikTok, Instagram Reels/posts and X (Twitter) posts.
             </div>
           </div>
         )}

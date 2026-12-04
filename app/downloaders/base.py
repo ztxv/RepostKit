@@ -35,9 +35,7 @@ class ErrorCode(StrEnum):
 TRANSIENT_CODES = frozenset({ErrorCode.NETWORK, ErrorCode.TIMEOUT, ErrorCode.RATE_LIMITED})
 
 ERROR_MESSAGES: dict[ErrorCode, str] = {
-    ErrorCode.UNSUPPORTED: (
-        "This link isn't a supported TikTok, Instagram, X (Twitter) or Reddit video."
-    ),
+    ErrorCode.UNSUPPORTED: ("This link isn't a supported TikTok, Instagram or X (Twitter) video."),
     ErrorCode.UNSAFE_URL: "This link was blocked by RepostKit's URL safety checks.",
     ErrorCode.NETWORK: "Network problem while contacting the platform.",
     ErrorCode.TIMEOUT: "The download took too long and was stopped.",

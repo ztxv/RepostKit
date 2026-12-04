@@ -782,7 +782,7 @@ async def submit_jobs(request: web.Request) -> web.Response:
         raise ApiError(
             400,
             "no_link",
-            "No supported link found. Paste a TikTok, Instagram, X (Twitter) or Reddit video link.",
+            "No supported link found. Paste a TikTok, Instagram or X (Twitter) video link.",
             rejected=rejected[:5],
         )
     unavailable: list[dict[str, str]] = []

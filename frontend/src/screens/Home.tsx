@@ -89,7 +89,7 @@ export function Home({ boot, enter }: { boot: Bootstrap; enter?: string }) {
                 <ol className="steps">
                   <li>
                     <span className="n">1</span>
-                    <span>Paste a TikTok, Instagram, X or Reddit link above — or share it to the bot in Telegram.</span>
+                    <span>Paste a TikTok, Instagram or X link above — or share it to the bot in Telegram.</span>
                   </li>
                   <li>
                     <span className="n">2</span>

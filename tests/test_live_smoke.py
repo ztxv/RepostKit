@@ -10,6 +10,8 @@ Run locally with URLs of content you own or are authorised to download:
 
 Optionally set YTDLP_COOKIES_FILE for Instagram content that requires login.
 A pass here only proves extraction works *today*; platforms change without notice.
+Reddit downloading is disabled in the app since V2.3; its live test exercises the dormant
+extractor, e.g. before re-enabling it.
 """
 
 from __future__ import annotations
@@ -19,7 +21,7 @@ from pathlib import Path
 
 import pytest
 
-from app.downloaders import DownloadRequest, LinkParser, default_adapters
+from app.downloaders import DownloadRequest, LinkParser, RedditAdapter, default_adapters
 from app.services.media import MediaTools
 from tests.conftest import FFMPEG, FFPROBE
 
@@ -37,7 +39,11 @@ CASES = [
 async def test_live_download(platform: str, url: str | None, tmp_path: Path):
     if not url:
         pytest.skip(f"set REPOSTKIT_LIVE_{platform.upper()}_URL to run this live test")
-    parser = LinkParser(default_adapters())
+    # Reddit downloading is disabled in the app (V2.3); this checks the dormant extractor.
+    adapters = [
+        RedditAdapter(enabled=True) if a.platform == "reddit" else a for a in default_adapters()
+    ]
+    parser = LinkParser(adapters)
     link = await parser.resolve(parser.parse(url))
     assert link.platform == platform
     cookies = os.environ.get("YTDLP_COOKIES_FILE")

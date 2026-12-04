@@ -227,7 +227,14 @@ resolved with the same hop-by-hop safety rules. Because it is a generic shortene
 lead to another supported platform. An off-platform target is rejected without being
 fetched.
 
-## Reddit adapter (V2.2)
+## Reddit adapter (V2.2, downloading disabled in V2.3)
+
+Since V2.3 `RedditAdapter.unavailable_reason()` returns a fixed "not currently supported"
+message because `DOWNLOADS_ENABLED = False`, so Reddit goes down the same "recognised,
+not collectable" path as Threads: the bot and `/api/jobs` answer without creating a job,
+and `download()` refuses (non-transient `UNSUPPORTED`, no subprocess) for any job that
+reaches it anyway. Everything below is the dormant extractor, still covered by offline
+tests via `RedditAdapter(enabled=True)`.
 
 `app/downloaders/reddit.py` accepts post, user-post, comment, gallery, `redd.it`,
 app-share (`/r/<sub>/s/<code>`) and video (`v.redd.it/<id>`, `/video/<id>`) links. Every

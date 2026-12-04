@@ -36,12 +36,8 @@ redacted) with whoever is helping you.
 
 | Symptom | Meaning / fix |
 |---|---|
-| "Reddit asked for a login" | Private, quarantined or banned community, **or** Reddit refusing logged-out access from your network. Reddit commonly does this for VPNs, cloud servers and some data-centre IPs. Try from a home connection. If you can see the post while signed in and are entitled to it, export that browser's cookies to `YTDLP_COOKIES_FILE` (see [PLATFORMS.md → Cookies](PLATFORMS.md#cookies)). RepostKit never bypasses private communities. |
-| "doesn't contain a Reddit-hosted video" | Text, image, gallery-of-images or link post. If it links to a TikTok, Instagram or X video, send that link instead. YouTube and other sites are deliberately not followed. |
-| "still processing this video" | Reddit hasn't finished encoding a fresh upload. Retry in a few minutes. |
-| "FFmpeg is needed to combine them" | Reddit stores sound separately. Install FFmpeg (or use Docker, which includes it) and retry. |
-| Video has no sound | Some Reddit videos are silent at the source. The Mini App's details show **no audio** for those. If the original has sound, check that FFmpeg is detected in `/health`. |
-| A `/s/…` share link fails "URL safety checks" | The share link redirected somewhere other than a Reddit post (for example a deleted post's landing page). Open it in a browser and send the final post link. |
+| "Video downloading from Reddit is not currently supported by RepostKit." | Expected since V2.3. Reddit downloading was intentionally disabled; links are recognised but not collected, and nothing is recorded as a failure. If the post links to a TikTok, Instagram or X video, send that link instead. |
+| Old failed Reddit downloads in Activity | Left over from V2.2. Open **Activity → Needs attention** and dismiss them. Your videos are not affected. |
 
 ## Threads
 

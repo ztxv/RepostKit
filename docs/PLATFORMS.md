@@ -11,7 +11,7 @@ each platform supports, how far that support has been verified, and what it can'
 | TikTok | **Implemented** | Adapter, link parsing and the download pipeline are covered by offline tests. No live download was recorded during V2.2 development. |
 | Instagram | **Implemented** | As above. Instagram increasingly asks for a login; see [cookies](#cookies). |
 | X (Twitter) | **Implemented** | As above, including `t.co` short links and posts with several videos. |
-| Reddit | **Implemented · configured but unverified** | Added in V2.2. Link parsing and short-link resolution (`redd.it`, `v.redd.it`, `/r/…/s/…`) were checked against real Reddit responses. A full live download could not be verified from the development server, because Reddit asked that network to sign in. The download path (including the FFmpeg audio merge) is tested offline with yt-dlp itself. |
+| Reddit | **Unsupported (links recognised)** | Downloading was added in V2.2 and intentionally disabled in V2.3: extraction was unreliable (Reddit refuses logged-out access from many networks) and demand was limited. Links are still detected and named. See [Reddit](#reddit). |
 | Threads | **Unsupported (links recognised)** | Threads links are detected and named, but no video can be collected yet. See [Threads](#threads). |
 
 Status words:
@@ -58,7 +58,22 @@ own cookies allow them.
 
 ## Reddit
 
-Added in V2.2.
+**Status: links recognised, downloading disabled (V2.3).**
+
+When you send or paste a Reddit link, RepostKit recognises it and answers:
+
+> Video downloading from Reddit is not currently supported by RepostKit.
+
+Nothing else happens: no yt-dlp or FFmpeg process runs, no download job is created, nothing
+is retried, and nothing counts as a failure in Activity, the unread badge or diagnostics.
+Reddit videos already in your library stay there and work as before.
+
+This is a deliberate decision, not a regression: Reddit often refused logged-out access
+from home networks, VPNs and servers, so downloads failed too often to be worth
+maintaining. The adapter (`app/downloaders/reddit.py`) is kept intact and still tested
+offline; setting `DOWNLOADS_ENABLED = True` there restores everything described below.
+
+The rest of this section documents the dormant extractor.
 
 **Links:**
 
@@ -130,7 +145,7 @@ under **Platforms → Threads**.
 ## Cookies
 
 Some content needs a login you're entitled to, such as Instagram posts from your own
-account, or Reddit when it refuses your network. Export a Netscape-format `cookies.txt`
+account. Export a Netscape-format `cookies.txt`
 from a browser where you're signed in and set `YTDLP_COOKIES_FILE` in `.env`. One file
 can hold cookies for several sites.
 
