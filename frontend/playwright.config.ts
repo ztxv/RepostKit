@@ -27,7 +27,7 @@ export default defineConfig({
     browserName: "chromium",
   },
   webServer: {
-    command: `"${python}" -m app devserver --port ${port} --data-dir "${dataDir}" --seed`,
+    command: `"${python}" -m app devserver --port ${port} --data-dir "${dataDir}" --seed --simulate-instagram`,
     cwd: root,
     url: `http://127.0.0.1:${port}/api/health`,
     timeout: 180_000,

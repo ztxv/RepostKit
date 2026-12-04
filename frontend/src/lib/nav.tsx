@@ -25,7 +25,8 @@ export type Route =
   | { name: "diagnostics" }
   | { name: "downloads" }
   | { name: "content" }
-  | { name: "chat" };
+  | { name: "chat" }
+  | { name: "automation" };
 
 export interface Entry {
   key: string;

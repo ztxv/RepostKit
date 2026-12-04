@@ -37,7 +37,7 @@ export function ScheduleSheet({ id, current, timezone, close }: { id: number; cu
   return (
     <SheetFrame title={current ? "Change schedule" : "Schedule reminder"} onClose={close}>
       <p className="muted small" style={{ margin: "0 4px 14px" }}>
-        RepostKit reminds you in Telegram when it's time to post. Nothing is posted automatically.
+        RepostKit reminds you in Telegram when it's time to post. A reminder never publishes anything.
         {current && (
           <>
             {" "}

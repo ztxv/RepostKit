@@ -27,6 +27,7 @@ const NotificationSettings = lazy(() => pages().then((m) => ({ default: m.Notifi
 const ChatSettings = lazy(() => pages().then((m) => ({ default: m.ChatSettings })));
 const StorageSettings = lazy(() => pages().then((m) => ({ default: m.StorageSettings })));
 const AccountsSettings = lazy(() => pages().then((m) => ({ default: m.AccountsSettings })));
+const AutomationSettings = lazy(() => import("./screens/Automation").then((m) => ({ default: m.AutomationSettings })));
 const DiagnosticsScreen = lazy(() => pages().then((m) => ({ default: m.DiagnosticsScreen })));
 
 type Gate = { state: "booting" } | { state: "outside" } | { state: "error"; error: unknown } | { state: "ready"; startParam: string | null };
@@ -311,6 +312,8 @@ function ScreenFor({ tab, entry, boot, active }: { tab: Tab; entry: Entry; boot:
       return <StorageSettings enter={enter} />;
     case "accounts":
       return <AccountsSettings boot={boot} enter={enter} />;
+    case "automation":
+      return <AutomationSettings enter={enter} />;
     case "diagnostics":
       return <DiagnosticsScreen boot={boot} enter={enter} />;
   }
