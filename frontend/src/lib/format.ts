@@ -158,6 +158,21 @@ export function toLocalInput(d: Date): string {
   return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
 }
 
+const CODEC_NAMES: Record<string, string> = { hevc: "HEVC", h265: "HEVC", vp9: "VP9", av1: "AV1", vp8: "VP8", h264: "H.264" };
+
+/**
+ * Honest description of the preview being played (V2.3). A preview exists either because
+ * the original is too large for Telegram (then it is smaller) or because its format doesn't
+ * play everywhere (then it is a converted H.264 copy, which may well be larger).
+ */
+export function previewNote(previewSize: number | null | undefined, originalSize: number | null | undefined, codec: string | null | undefined): string {
+  const original = `The original (${bytes(originalSize)}) is kept for posting.`;
+  if (previewSize != null && originalSize != null && previewSize < originalSize) return `Playing a smaller preview (${bytes(previewSize)}). ${original}`;
+  const fmt = codec ? CODEC_NAMES[codec.toLowerCase()] ?? codec.toUpperCase() : null;
+  const size = previewSize != null ? ` (${bytes(previewSize)})` : "";
+  return `Playing an H.264 copy${size} made for compatibility${fmt ? `: ${fmt} doesn't play on every device` : ""}. ${original}`;
+}
+
 export function plural(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`;
 }

@@ -7,6 +7,7 @@ import {
   dateTime,
   dayKey,
   dayLabel,
+  previewNote,
   relative,
   setTimezone,
   timeOnly,
@@ -103,5 +104,22 @@ describe("relative countdowns", () => {
     assert.equal(relative(due, now), inUtc);
     assert.equal(inUtc, "in 56 minutes");
     assert.equal(relative("2026-12-04T01:00:00Z", now), "1 hour ago");
+  });
+});
+
+describe("preview labelling", () => {
+  test("a preview larger than the original is not called lighter", () => {
+    const note = previewNote(1_415_288, 291_509, "hevc");
+    assert.doesNotMatch(note, /lighter|smaller/i);
+    assert.match(note, /H\.264 copy \(1\.3 MB\) made for compatibility: HEVC doesn't play on every device/);
+    assert.match(note, /original \(285 KB\) is kept/);
+  });
+
+  test("a preview made because the original is too large is called smaller", () => {
+    assert.match(previewNote(40_000_000, 90_000_000, "h264"), /^Playing a smaller preview \(38\.1 MB\)/);
+  });
+
+  test("unknown sizes or codecs still read sensibly", () => {
+    assert.match(previewNote(null, null, null), /^Playing an H\.264 copy made for compatibility\. /);
   });
 });

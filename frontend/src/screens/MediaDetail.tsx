@@ -30,7 +30,7 @@ import { useSchedule } from "../components/schedule";
 import { useConfirm, useMenu, type MenuItemSpec } from "../components/sheet";
 import { Button, ErrorState, IconButton, LazyImg, PlatformGlyph, Screen, Section, Sk, StatusPill } from "../components/ui";
 import { errorMessage, post } from "../lib/api";
-import { bytes, dateTime, dateTimeShort, duration, hostOf, relative } from "../lib/format";
+import { bytes, dateTime, dateTimeShort, duration, hostOf, previewNote, relative } from "../lib/format";
 import { useNav } from "../lib/nav";
 import { keys, useDetail, useMediaAction } from "../lib/queries";
 import { haptic, openExternal } from "../lib/telegram";
@@ -204,7 +204,7 @@ export function MediaDetail({ id, boot, enter }: { id: number; boot: Bootstrap; 
             )}
             {d.playback?.variant === "preview" && (
               <p className="faint tiny" style={{ margin: "8px var(--gutter) 0" }}>
-                Playing a lighter preview{d.preview_size ? ` (${bytes(d.preview_size)})` : ""}. The original ({bytes(d.file_size)}) is kept for posting.
+                {previewNote(d.preview_size, d.file_size, d.video_codec)}
               </p>
             )}
           </div>

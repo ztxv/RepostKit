@@ -24,6 +24,12 @@ ALLOWED_EXTENSIONS = {".mp4", ".mov", ".m4v", ".webm", ".mkv"}
 MIN_VIDEO_KBPS = 120
 AUDIO_KBPS = 96
 PREVIEW_CAPS_KBPS = {"720": 2500, "480": 1200}
+# V2.3: a preview made for compatibility (e.g. HEVC/VP9 -> H.264) never needs more than
+# about twice the source's bitrate to look the same: H.264 is roughly half as efficient as
+# HEVC/VP9/AV1. Spending the full cap on a low-bitrate source only inflates the file (a
+# 285 KB HEVC clip became a 1.3 MB preview). The floor keeps very small sources watchable.
+SOURCE_BITRATE_FACTOR = 2.0
+MIN_COMPAT_VIDEO_KBPS = 600
 
 
 class MediaError(DownloadError):
@@ -104,6 +110,16 @@ def _resolve_binary(
         if found:
             return str(found.resolve()), SOURCE_BUNDLED
     return None, None
+
+
+def preview_video_cap(quality_cap_kbps: int, info: ProbeInfo) -> int:
+    """Highest useful video bitrate (kbps) for a preview of ``info``'s source."""
+    duration = info.duration or 0
+    if duration <= 0 or not info.size:
+        return quality_cap_kbps
+    source_kbps = info.size * 8 / 1000 / duration
+    ceiling = max(MIN_COMPAT_VIDEO_KBPS, int(source_kbps * SOURCE_BITRATE_FACTOR))
+    return min(quality_cap_kbps, ceiling)
 
 
 class MediaTools:
@@ -229,7 +245,7 @@ class MediaTools:
                 ErrorCode.INTERNAL, "FFmpeg is not installed — cannot create a preview"
             )
         target = int(quality) if quality in PREVIEW_CAPS_KBPS else 720
-        cap = PREVIEW_CAPS_KBPS.get(quality, 2500)
+        cap = preview_video_cap(PREVIEW_CAPS_KBPS.get(quality, 2500), info)
         duration = info.duration or 0
         attempts = [(target, 1.0), (min(target, 480), 0.7)]
         last_size = 0
