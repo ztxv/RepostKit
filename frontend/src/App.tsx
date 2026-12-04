@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { Activity, Home as HomeIcon, Library as LibraryIcon, ListOrdered, Lock, Plus, RefreshCw, Settings, WifiOff } from "lucide-react";
-import { lazy, Suspense, useEffect, useLayoutEffect, useState } from "react";
+import { Activity, Home as HomeIcon, Library as LibraryIcon, ListOrdered, Lock, PanelLeftClose, PanelLeftOpen, Plus, RefreshCw, Settings, WifiOff } from "lucide-react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAddVideo } from "./components/AddVideo";
 import { SheetHost } from "./components/sheet";
 import { Button, Spinner } from "./components/ui";
@@ -9,6 +9,7 @@ import { setTimezone } from "./lib/format";
 import { NavProvider, parseDeepLink, ScreenActive, TABS, useNav, type Entry, type Route, type Tab } from "./lib/nav";
 import { useBootstrap, useDashboard, useLiveSync } from "./lib/queries";
 import * as tg from "./lib/telegram";
+import { applyAppearance, isFamily, isMode, NAV_KEY, readCache, resolveScheme, withThemeTransition, writeCache, type Family, type Mode, type Scheme } from "./lib/theme";
 import { ToastProvider } from "./lib/toast";
 import type { Bootstrap } from "./lib/types";
 import { Activity as ActivityScreen } from "./screens/Activity";
@@ -27,6 +28,7 @@ const NotificationSettings = lazy(() => pages().then((m) => ({ default: m.Notifi
 const ChatSettings = lazy(() => pages().then((m) => ({ default: m.ChatSettings })));
 const StorageSettings = lazy(() => pages().then((m) => ({ default: m.StorageSettings })));
 const AccountsSettings = lazy(() => pages().then((m) => ({ default: m.AccountsSettings })));
+const AppearanceSettings = lazy(() => import("./screens/Appearance").then((m) => ({ default: m.AppearanceSettings })));
 const AutomationSettings = lazy(() => import("./screens/Automation").then((m) => ({ default: m.AutomationSettings })));
 const DiagnosticsScreen = lazy(() => pages().then((m) => ({ default: m.DiagnosticsScreen })));
 
@@ -53,7 +55,7 @@ export function App() {
     else attempt();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  useThemeAndChrome(null);
+  useAppearance(null, gate.state !== "ready");
 
   if (gate.state === "booting") return <Splash />;
   if (gate.state === "outside")
@@ -111,35 +113,55 @@ function FullPage({ icon, title, children }: { icon: React.ReactNode; title: str
   );
 }
 
-/** Applies the theme (setting → Telegram → OS), motion preference and Telegram chrome colours. */
-function useThemeAndChrome(boot: Bootstrap | null) {
+/** Device colour scheme (the fallback for "System" outside Telegram's own scheme). */
+function deviceScheme(): Scheme {
+  return window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+}
+
+/**
+ * Applies the appearance (family × resolved scheme), the motion preference and Telegram's
+ * chrome colours. Before sign-in it uses the locally cached choice; afterwards the
+ * server-side setting (shared across the owner's devices) is authoritative.
+ */
+function useAppearance(boot: Bootstrap | null, enabled = true) {
   const [, force] = useState(0);
   useEffect(() => {
-    const unTheme = tg.onThemeChanged(() => force((n) => n + 1));
+    if (!enabled) return;
+    const rerender = () => force((n) => n + 1);
+    const unTheme = tg.onThemeChanged(rerender);
     const mq = window.matchMedia("(prefers-color-scheme: light)");
-    const on = () => force((n) => n + 1);
-    mq.addEventListener("change", on);
+    mq.addEventListener("change", rerender);
     const unSafe = tg.watchSafeAreas();
     return () => {
       unTheme();
       unSafe();
-      mq.removeEventListener("change", on);
+      mq.removeEventListener("change", rerender);
     };
-  }, []);
-  const pref = boot?.settings.theme ?? "system";
-  const system = tg.telegramScheme() ?? (window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
-  const theme = pref === "system" ? system : pref;
+  }, [enabled]);
+  const cached = useMemo(() => readCache(), []);
+  const family: Family = isFamily(boot?.settings.theme_family) ? boot!.settings.theme_family : cached.family;
+  const mode: Mode = isMode(boot?.settings.theme) ? boot!.settings.theme : cached.mode;
+  const scheme = resolveScheme(mode, tg.telegramScheme(), deviceScheme());
   const reduce = !!boot?.settings.reduced_motion;
+  const applied = useRef(false);
   useLayoutEffect(() => {
+    if (!enabled) return;
     const root = document.documentElement;
-    root.dataset.theme = theme;
     if (reduce) root.dataset.motion = "reduce";
     else delete root.dataset.motion;
-    const bg = theme === "light" ? "#f4f4f8" : "#101016";
-    const bar = theme === "light" ? "#ffffff" : "#17171f";
-    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", bg);
-    tg.paintChrome(bg, bar);
-  }, [theme, reduce]);
+    const changed = root.dataset.family !== family || root.dataset.theme !== scheme;
+    const apply = () => {
+      const chrome = applyAppearance(root, family, scheme);
+      if (chrome.top) document.querySelector('meta[name="theme-color"]')?.setAttribute("content", chrome.top);
+      if (chrome.top && chrome.bottom) tg.paintChrome(chrome.top, chrome.bottom);
+    };
+    // Startup applies instantly (theme-boot.js already painted the cached choice); later
+    // changes cross-fade where supported. Never animated with reduced motion.
+    const reduced = reduce || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    withThemeTransition(apply, changed && applied.current && !reduced);
+    applied.current = true;
+    if (boot) writeCache({ family, mode });
+  }, [enabled, family, scheme, mode, reduce, boot]);
 }
 
 function useKeyboardInset() {
@@ -162,7 +184,7 @@ function useKeyboardInset() {
 function Ready({ startParam }: { startParam: string | null }) {
   const boot = useBootstrap(true);
   const qc = useQueryClient();
-  useThemeAndChrome(boot.data ?? null);
+  useAppearance(boot.data ?? null);
   useKeyboardInset();
   useEffect(() => {
     if (boot.data) {
@@ -202,11 +224,34 @@ const TAB_META: Record<Tab, { label: string; icon: typeof HomeIcon }> = {
   settings: { label: "Settings", icon: Settings },
 };
 
+/** Desktop sidebar preference (device-specific: a phone never shows the sidebar). */
+function useNavCollapsed(): [boolean, (v: boolean) => void] {
+  const [collapsed, setCollapsed] = useState(() => {
+    try {
+      return window.localStorage.getItem(NAV_KEY) === "collapsed";
+    } catch {
+      return false;
+    }
+  });
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    if (collapsed) root.dataset.nav = "collapsed";
+    else delete root.dataset.nav;
+    try {
+      window.localStorage.setItem(NAV_KEY, collapsed ? "collapsed" : "expanded");
+    } catch {
+      /* ignore */
+    }
+  }, [collapsed]);
+  return [collapsed, setCollapsed];
+}
+
 function Shell({ boot }: { boot: Bootstrap }) {
   const nav = useNav();
   const sync = useLiveSync(true);
   const dash = useDashboard();
   const add = useAddVideo();
+  const [collapsed, setCollapsed] = useNavCollapsed();
   const [visited, setVisited] = useState<Set<Tab>>(() => new Set([nav.tab]));
   useEffect(() => {
     setTimezone(boot.settings.timezone);
@@ -214,48 +259,90 @@ function Shell({ boot }: { boot: Bootstrap }) {
   useEffect(() => {
     setVisited((v) => (v.has(nav.tab) ? v : new Set([...v, nav.tab])));
   }, [nav.tab]);
-  const counts = dash.data?.counts;
-  const badge: Partial<Record<Tab, { n?: number; cls?: string }>> = {
-    library: counts?.pending ? { n: counts.pending } : undefined,
-    activity: counts?.failed_jobs ? { n: counts.failed_jobs, cls: "error" } : sync.activeJobs ? { cls: "dot" } : undefined,
+  const d = dash.data;
+  const counts = d?.counts;
+  const badge: Partial<Record<Tab, { n?: number; cls?: string; label: string }>> = {
+    library: counts?.pending ? { n: counts.pending, label: `${counts.pending} to review` } : undefined,
+    queue: counts?.queued ? { n: counts.queued, cls: "quiet", label: `${counts.queued} queued` } : undefined,
+    activity: counts?.failed_jobs
+      ? { n: counts.failed_jobs, cls: "error", label: `${counts.failed_jobs} failed` }
+      : sync.activeJobs
+        ? { cls: "dot", label: "Downloads in progress" }
+        : undefined,
   };
+  const ok = d?.system.status !== "degraded";
   return (
     <div className="app">
       <nav className="tabbar" aria-label="Main">
-        <div className="tabbar-brand">
-          <img src="logo.svg" alt="" width={30} height={30} style={{ borderRadius: 9 }} />
-          <span className="wordmark" style={{ fontSize: 18 }}>
-            Repost<b>Kit</b>
+        <div className="nav-head">
+          <span className="nav-brand">
+            <img src="logo.svg" alt="" width={28} height={28} />
+            <span className="wordmark nav-text">
+              Repost<b>Kit</b>
+            </span>
           </span>
+          <button
+            type="button"
+            className="nav-toggle"
+            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            aria-expanded={!collapsed}
+            data-tip={collapsed ? "Expand sidebar" : undefined}
+            onClick={() => setCollapsed(!collapsed)}
+          >
+            {collapsed ? <PanelLeftOpen size={18} aria-hidden /> : <PanelLeftClose size={18} aria-hidden />}
+          </button>
+        </div>
+        <button type="button" className="nav-collect" onClick={() => add()} data-tip="Collect video" aria-label="Collect video">
+          <Plus size={18} aria-hidden />
+          <span className="nav-text">Collect video</span>
+        </button>
+        <div className="nav-section-label nav-text" aria-hidden>
+          Workspace
         </div>
         {TABS.map((t) => {
           const M = TAB_META[t];
           const b = badge[t];
+          const active = nav.tab === t;
           return (
             <button
               key={t}
               type="button"
               className="tab"
-              aria-current={nav.tab === t ? "page" : undefined}
+              aria-current={active ? "page" : undefined}
+              data-tip={M.label}
               onClick={() => {
                 tg.haptic.select();
                 nav.switchTab(t);
               }}
             >
-              <M.icon size={23} strokeWidth={nav.tab === t ? 2.3 : 1.9} aria-hidden />
-              <span>{M.label}</span>
+              <span className="tab-ico">
+                <M.icon size={21} strokeWidth={active ? 2.2 : 1.8} aria-hidden />
+              </span>
+              <span className="tab-label">{M.label}</span>
               {b && (
-                <span className={`tab-badge num ${b.cls ?? ""}`} aria-label={b.n ? `${b.n} new` : "in progress"}>
+                <span className={`tab-badge num ${b.cls ?? ""}`} aria-label={b.label}>
                   {b.cls === "dot" ? "" : b.n! > 99 ? "99+" : b.n}
                 </span>
               )}
             </button>
           );
         })}
-        <div className="desktop-add" style={{ marginTop: "auto" }}>
-          <Button variant="primary" block icon={Plus} onClick={() => add()}>
-            Add video
-          </Button>
+        <div className="nav-foot">
+          <button
+            type="button"
+            className={`nav-status${ok ? "" : " degraded"}`}
+            onClick={() => nav.push({ name: "diagnostics" })}
+            data-tip={ok ? "System running" : "System needs a check"}
+            aria-label={ok ? "System running — open diagnostics" : "System degraded — open diagnostics"}
+          >
+            <i aria-hidden />
+            <span className="nav-text">{ok ? "System running" : "Needs a check"}</span>
+          </button>
+          <div className="nav-meta nav-text">
+            <span>
+              {boot.app.name} v{boot.app.version}
+            </span>
+          </div>
         </div>
       </nav>
       <main className="main">
@@ -314,6 +401,8 @@ function ScreenFor({ tab, entry, boot, active }: { tab: Tab; entry: Entry; boot:
       return <AccountsSettings boot={boot} enter={enter} />;
     case "automation":
       return <AutomationSettings enter={enter} />;
+    case "appearance":
+      return <AppearanceSettings boot={boot} enter={enter} />;
     case "diagnostics":
       return <DiagnosticsScreen boot={boot} enter={enter} />;
   }

@@ -1,0 +1,547 @@
+/* RepostKit design tokens (V2.5 "Visual Identity").
+
+   Three theme families × light/dark = six appearances, selected by two attributes:
+
+     <html data-family="obsidian|glacier|studio" data-theme="light|dark">
+
+   Layers, from generic to specific:
+     1. :root                       — family-independent scales (space, layout, motion).
+     2. [data-family]               — material & typography of a family (shared by its
+                                      light and dark variants: radii, fonts, shadows…).
+     3. [data-family][data-theme]   — the colour palette of one appearance.
+
+   Components only ever read the semantic custom properties declared here — never raw
+   colours — so a new screen automatically follows the active appearance, and a new
+   family is added by writing one more block of each kind (see docs/APPEARANCE.md).
+
+   The selectors are attribute selectors (not :root-only) on purpose: any element can
+   carry data-family/data-theme to render a scoped preview (Settings → Appearance).
+   The bare :root fallbacks equal Obsidian Dark, the default appearance. */
+
+/* ---- 1. family-independent scales ------------------------------------------------------ */
+:root {
+  /* spacing scale (4 px base) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 32px;
+  --space-8: 40px;
+
+  /* layout */
+  --gutter: 16px;
+  --grid-gap: 12px;
+  --touch: 44px; /* minimum touch target */
+  --tabbar-h: 58px;
+  --appbar-h: 52px;
+  --nav-w: 248px; /* desktop sidebar, expanded */
+  --nav-w-rail: 72px; /* collapsed rail / tablet rail */
+  --nav-current: 0px; /* width the navigation takes beside the content (set per breakpoint) */
+  --content-max: 1240px;
+  --reading-max: 760px;
+
+  /* motion */
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-press: cubic-bezier(0.3, 0, 0.5, 1);
+  --dur-1: 120ms; /* hover, press */
+  --dur-2: 180ms; /* tabs, menus, small reveals */
+  --dur-3: 220ms; /* sheets, sidebar width, page pushes */
+  --press-scale: 0.97;
+
+  /* safe areas: Telegram's own insets win over the browser's env() where both exist */
+  --safe-top: max(var(--tg-safe-area-inset-top, 0px), env(safe-area-inset-top, 0px));
+  --safe-bottom: max(var(--tg-safe-area-inset-bottom, 0px), env(safe-area-inset-bottom, 0px));
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --content-top: var(--tg-content-safe-area-inset-top, 0px);
+  --kb: 0px; /* on-screen keyboard overlap, set from visualViewport */
+
+  /* Unicode fallbacks shared by every family: CJK (Japanese captions), emoji, then system. */
+  --font-fallback: system-ui, -apple-system, "Segoe UI", Roboto, "Hiragino Sans", "Hiragino Kaku Gothic ProN",
+    "Yu Gothic UI", "Noto Sans JP", "Noto Sans CJK JP", "Noto Sans", "Apple Color Emoji", "Segoe UI Emoji",
+    "Noto Color Emoji", sans-serif;
+  --mono: "Geist Mono", ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas, monospace;
+}
+
+/* ---- 2. families: materials & typography --------------------------------------------------- */
+
+/* Obsidian — industrial minimalism: precise, flat, thin borders, technical labels. */
+:root,
+[data-family="obsidian"] {
+  --font: "Geist", var(--font-fallback);
+  --font-display: var(--font);
+  --fs-body: 14.5px;
+  --fs-page-title: 24px;
+  --fw-page-title: 620;
+  --ls-page-title: -0.025em;
+  --fs-page-title-mobile: 26px;
+  --fs-section: 14px;
+  --fw-section: 600;
+  --ls-section: -0.005em;
+  --font-section: var(--font);
+  --font-label: var(--mono);
+  --fs-label: 11px;
+  --fw-label: 500;
+  --ls-label: 0.06em;
+  --tt-label: uppercase;
+  --font-metric: var(--font);
+  --fs-metric: 26px;
+  --fw-metric: 560;
+  --ls-metric: -0.03em;
+  --font-time: var(--mono);
+  --fs-time: 12px;
+  --fw-button: 560;
+  --fs-button: 14.5px;
+
+  --r-xs: 4px;
+  --r-sm: 6px;
+  --r-md: 8px;
+  --r-lg: 10px;
+  --r-xl: 14px;
+  --r-media: 8px;
+  --r-chip: 6px;
+  --r-control: 8px;
+
+  /* transparent zero shadows (not "none") so they can be combined in box-shadow lists */
+  --panel-shadow: 0 0 #0000;
+  --panel-highlight: inset 0 0 #0000;
+  --bar-blur: none;
+  --nav-indicator-w: 2px; /* thin accent bar beside the active destination */
+  --nav-active-weight: 600;
+  --metric-divided: 1; /* metrics render as one ruled strip */
+}
+
+/* Glacier — soft futurism: cool layered panels, gentle depth, soft radii. */
+[data-family="glacier"] {
+  --font: "Inter", var(--font-fallback);
+  --font-display: var(--font);
+  --fs-body: 15px;
+  --fs-page-title: 26px;
+  --fw-page-title: 640;
+  --ls-page-title: -0.03em;
+  --fs-page-title-mobile: 28px;
+  --fs-section: 15px;
+  --fw-section: 620;
+  --ls-section: -0.01em;
+  --font-section: var(--font);
+  --font-label: var(--font);
+  --fs-label: 12px;
+  --fw-label: 600;
+  --ls-label: 0.02em;
+  --tt-label: none;
+  --font-metric: var(--font);
+  --fs-metric: 28px;
+  --fw-metric: 600;
+  --ls-metric: -0.035em;
+  --font-time: var(--font);
+  --fs-time: 12.5px;
+  --fw-button: 600;
+  --fs-button: 15px;
+
+  --r-xs: 8px;
+  --r-sm: 11px;
+  --r-md: 14px;
+  --r-lg: 18px;
+  --r-xl: 24px;
+  --r-media: 14px;
+  --r-chip: 999px;
+  --r-control: 13px;
+
+  --bar-blur: saturate(150%) blur(16px);
+  --nav-indicator-w: 0px;
+  --nav-active-weight: 620;
+  --metric-divided: 0;
+  --panel-shadow: 0 0 #0000;
+  --panel-highlight: inset 0 0 #0000;
+}
+
+/* Studio — editorial minimalism: warm paper, ink text, serif display headings. */
+[data-family="studio"] {
+  --font: "Inter", var(--font-fallback);
+  --font-display: "Newsreader", "Iowan Old Style", "Palatino Linotype", Georgia, "Hiragino Mincho ProN", "Yu Mincho",
+    serif;
+  --fs-body: 15px;
+  --fs-page-title: 32px;
+  --fw-page-title: 500;
+  --ls-page-title: -0.015em;
+  --fs-page-title-mobile: 32px;
+  --fs-section: 19px;
+  --fw-section: 520;
+  --ls-section: -0.01em;
+  --font-section: var(--font-display);
+  --font-label: var(--font);
+  --fs-label: 11.5px;
+  --fw-label: 600;
+  --ls-label: 0.08em;
+  --tt-label: uppercase;
+  --font-metric: var(--font-display);
+  --fs-metric: 34px;
+  --fw-metric: 480;
+  --ls-metric: -0.02em;
+  --font-time: var(--font);
+  --fs-time: 12.5px;
+  --fw-button: 600;
+  --fs-button: 15px;
+
+  --r-xs: 6px;
+  --r-sm: 8px;
+  --r-md: 10px;
+  --r-lg: 14px;
+  --r-xl: 20px;
+  --r-media: 10px;
+  --r-chip: 999px;
+  --r-control: 10px;
+
+  --bar-blur: none;
+  --nav-indicator-w: 0px;
+  --nav-active-weight: 600;
+  --metric-divided: 1;
+  --panel-shadow: 0 0 #0000;
+  --panel-highlight: inset 0 0 #0000;
+}
+
+/* ---- 3. appearances: colour palettes ------------------------------------------------------- */
+/* Contrast: every text colour (text, text-2, text-3, accent-text and the four status
+   colours) is ≥ 4.5:1 against --bg, --surface and --surface-raised (WCAG AA). This is
+   checked by tests/tokens.test.mjs. */
+
+:root,
+[data-family="obsidian"][data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #09090b;
+  --app-bg-image: none;
+  --nav-bg: #0d0d10;
+  --surface: #111114;
+  --panel-bg: #111114;
+  --surface-2: #18181c;
+  --surface-3: #222228;
+  --surface-raised: #19191e;
+  --overlay: #1c1c22;
+  --hover: rgba(255, 255, 255, 0.04);
+  --press: rgba(255, 255, 255, 0.08);
+  --line: #1f1f25;
+  --line-strong: #2e2e36;
+  --text: #f4f4f5;
+  --text-2: #a1a1aa;
+  --text-3: #83838d;
+  --accent: #7552e0;
+  --accent-hover: #8364e8;
+  --accent-2: #a78bfa;
+  --accent-text: #b4a0fb;
+  --accent-soft: rgba(167, 139, 250, 0.1);
+  --accent-soft-2: rgba(167, 139, 250, 0.18);
+  --on-accent: #ffffff;
+  --focus: #a78bfa;
+  --selected-bg: #19191e;
+  --success: #4ade80;
+  --success-soft: rgba(74, 222, 128, 0.1);
+  --warn: #fbbf24;
+  --warn-soft: rgba(251, 191, 36, 0.1);
+  --error: #f87171;
+  --error-soft: rgba(248, 113, 113, 0.11);
+  --info: #60a5fa;
+  --info-soft: rgba(96, 165, 250, 0.1);
+  --neutral-soft: rgba(161, 161, 170, 0.1);
+  --disabled: 0.42;
+  --scrim: rgba(0, 0, 0, 0.62);
+  --media-bg: #000000;
+  --bar-bg: #0d0d10;
+  --panel-border: #1f1f25;
+  --raised-shadow: 0 0 0 1px #27272f, 0 16px 40px rgba(0, 0, 0, 0.55);
+  --shadow-sheet: 0 0 0 1px #27272f, 0 -10px 40px rgba(0, 0, 0, 0.5);
+  --shadow-pop: 0 0 0 1px #27272f, 0 12px 32px rgba(0, 0, 0, 0.5);
+  --toast-bg: #1c1c22;
+  --toast-text: #f4f4f5;
+  --skeleton-a: rgba(255, 255, 255, 0.035);
+  --skeleton-b: rgba(255, 255, 255, 0.075);
+  --chrome-top: #09090b;
+  --chrome-bottom: #0d0d10;
+}
+
+[data-family="obsidian"][data-theme="light"] {
+  color-scheme: light;
+  --bg: #f5f5f6;
+  --app-bg-image: none;
+  --nav-bg: #fafafa;
+  --surface: #ffffff;
+  --panel-bg: #ffffff;
+  --surface-2: #f1f1f3;
+  --surface-3: #e6e6ea;
+  --surface-raised: #ffffff;
+  --overlay: #ffffff;
+  --hover: rgba(24, 24, 27, 0.04);
+  --press: rgba(24, 24, 27, 0.08);
+  --line: #e7e7ea;
+  --line-strong: #d4d4d8;
+  --text: #18181b;
+  --text-2: #52525b;
+  --text-3: #696972;
+  --accent: #6a46d8;
+  --accent-hover: #5c38cc;
+  --accent-2: #7c5ce6;
+  --accent-text: #5b37c8;
+  --accent-soft: rgba(106, 70, 216, 0.08);
+  --accent-soft-2: rgba(106, 70, 216, 0.15);
+  --on-accent: #ffffff;
+  --focus: #6a46d8;
+  --selected-bg: #ededf0;
+  --success: #15803d;
+  --success-soft: rgba(21, 128, 61, 0.09);
+  --warn: #a15c07;
+  --warn-soft: rgba(217, 119, 6, 0.11);
+  --error: #c62828;
+  --error-soft: rgba(198, 40, 40, 0.08);
+  --info: #1d64c4;
+  --info-soft: rgba(29, 100, 196, 0.08);
+  --neutral-soft: rgba(82, 82, 91, 0.08);
+  --disabled: 0.45;
+  --scrim: rgba(9, 9, 11, 0.32);
+  --media-bg: #0b0b0d;
+  --bar-bg: #fafafa;
+  --panel-border: #e4e4e7;
+  --raised-shadow: 0 0 0 1px #e4e4e7, 0 12px 32px rgba(24, 24, 27, 0.1);
+  --shadow-sheet: 0 0 0 1px #e4e4e7, 0 -8px 30px rgba(24, 24, 27, 0.12);
+  --shadow-pop: 0 0 0 1px #e4e4e7, 0 10px 28px rgba(24, 24, 27, 0.12);
+  --toast-bg: #18181b;
+  --toast-text: #f4f4f5;
+  --skeleton-a: rgba(24, 24, 27, 0.045);
+  --skeleton-b: rgba(24, 24, 27, 0.085);
+  --chrome-top: #f5f5f6;
+  --chrome-bottom: #fafafa;
+}
+
+[data-family="glacier"][data-theme="light"] {
+  color-scheme: light;
+  --bg: #dce8ef;
+  /* static, non-animated wash painted once behind the scroll containers; it stays clear
+     of the top edge so sticky headers (solid --bg) never show a seam */
+  --app-bg-image: radial-gradient(70% 55% at 0% 75%, #e6eff5 0%, rgba(230, 239, 245, 0) 100%),
+    radial-gradient(80% 60% at 100% 100%, #d0deea 0%, rgba(208, 222, 234, 0) 100%);
+  --nav-bg: #e6f0f5;
+  --surface: #f0f7fb;
+  --panel-bg: rgba(243, 249, 252, 0.86);
+  --surface-2: #e4eef4;
+  --surface-3: #d6e3eb;
+  --surface-raised: #f7fbff;
+  --overlay: #f7fbff;
+  --hover: rgba(32, 52, 72, 0.045);
+  --press: rgba(32, 52, 72, 0.085);
+  --line: rgba(32, 52, 72, 0.09);
+  --line-strong: rgba(32, 52, 72, 0.16);
+  --text: #203448;
+  --text-2: #435d71;
+  --text-3: #4c6578;
+  --accent: #6a5faa;
+  --accent-hover: #5d5299;
+  --accent-2: #8076b9;
+  --accent-text: #574c98;
+  --accent-soft: rgba(128, 118, 185, 0.13);
+  --accent-soft-2: rgba(128, 118, 185, 0.22);
+  --on-accent: #ffffff;
+  --focus: #6a5faa;
+  --selected-bg: #f7fbff;
+  --success: #14704f;
+  --success-soft: rgba(20, 112, 79, 0.1);
+  --warn: #8f5a0a;
+  --warn-soft: rgba(201, 130, 20, 0.13);
+  --error: #b8323a;
+  --error-soft: rgba(184, 50, 58, 0.09);
+  --info: #2a64a8;
+  --info-soft: rgba(42, 100, 168, 0.1);
+  --neutral-soft: rgba(67, 93, 113, 0.09);
+  --disabled: 0.45;
+  --scrim: rgba(22, 38, 54, 0.3);
+  --media-bg: #0e1824;
+  --bar-bg: rgba(236, 244, 248, 0.86);
+  --panel-border: rgba(255, 255, 255, 0.9);
+  --panel-shadow: 0 1px 2px rgba(32, 52, 72, 0.05), 0 6px 20px rgba(32, 52, 72, 0.06);
+  --panel-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --raised-shadow: 0 1px 0 rgba(255, 255, 255, 0.9) inset, 0 18px 44px rgba(32, 52, 72, 0.16);
+  --shadow-sheet: 0 -10px 40px rgba(32, 52, 72, 0.18);
+  --shadow-pop: 0 12px 34px rgba(32, 52, 72, 0.16);
+  --toast-bg: #203448;
+  --toast-text: #edf6ff;
+  --skeleton-a: rgba(32, 52, 72, 0.05);
+  --skeleton-b: rgba(32, 52, 72, 0.1);
+  --chrome-top: #dce8ef;
+  --chrome-bottom: #e6f0f5;
+}
+
+[data-family="glacier"][data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #101c29;
+  --app-bg-image: radial-gradient(70% 55% at 0% 75%, #142436 0%, rgba(20, 36, 54, 0) 100%),
+    radial-gradient(80% 60% at 100% 100%, #0b1520 0%, rgba(11, 21, 32, 0) 100%);
+  --nav-bg: #132232;
+  --surface: #1d3042;
+  --panel-bg: rgba(29, 48, 66, 0.82);
+  --surface-2: #22384c;
+  --surface-3: #2c4459;
+  --surface-raised: #263c50;
+  --overlay: #263c50;
+  --hover: rgba(180, 210, 240, 0.06);
+  --press: rgba(180, 210, 240, 0.11);
+  --line: rgba(160, 195, 225, 0.12);
+  --line-strong: rgba(160, 195, 225, 0.2);
+  --text: #edf6ff;
+  --text-2: #a2b9cb;
+  --text-3: #8ea6b9;
+  --accent: #5d5fc9;
+  --accent-hover: #6b6dd6;
+  --accent-2: #b4b7f5;
+  --accent-text: #c3c5f8;
+  --accent-soft: rgba(180, 183, 245, 0.12);
+  --accent-soft-2: rgba(180, 183, 245, 0.2);
+  --on-accent: #ffffff;
+  --focus: #b4b7f5;
+  --selected-bg: #263c50;
+  --success: #5ee0b0;
+  --success-soft: rgba(94, 224, 176, 0.11);
+  --warn: #f5c65b;
+  --warn-soft: rgba(245, 198, 91, 0.12);
+  --error: #ff8f8f;
+  --error-soft: rgba(255, 143, 143, 0.12);
+  --info: #8cc4ff;
+  --info-soft: rgba(140, 196, 255, 0.12);
+  --neutral-soft: rgba(162, 185, 203, 0.11);
+  --disabled: 0.45;
+  --scrim: rgba(4, 10, 18, 0.6);
+  --media-bg: #070d15;
+  --bar-bg: rgba(19, 34, 50, 0.86);
+  --panel-border: rgba(160, 195, 225, 0.14);
+  --panel-shadow: 0 1px 2px rgba(0, 0, 0, 0.2), 0 10px 28px rgba(0, 0, 0, 0.18);
+  --panel-highlight: inset 0 1px 0 rgba(220, 238, 255, 0.07);
+  --raised-shadow: inset 0 1px 0 rgba(220, 238, 255, 0.08), 0 20px 48px rgba(0, 0, 0, 0.45);
+  --shadow-sheet: 0 -12px 40px rgba(0, 0, 0, 0.45);
+  --shadow-pop: 0 14px 36px rgba(0, 0, 0, 0.42);
+  --toast-bg: #2c4459;
+  --toast-text: #edf6ff;
+  --skeleton-a: rgba(180, 210, 240, 0.05);
+  --skeleton-b: rgba(180, 210, 240, 0.1);
+  --chrome-top: #101c29;
+  --chrome-bottom: #132232;
+}
+
+[data-family="studio"][data-theme="light"] {
+  color-scheme: light;
+  --bg: #f1eee8;
+  --app-bg-image: none;
+  --nav-bg: #ebe7df;
+  --surface: #fcfaf6;
+  --panel-bg: #fcfaf6;
+  --surface-2: #f4f0e9;
+  --surface-3: #e9e3d9;
+  --surface-raised: #ffffff;
+  --overlay: #ffffff;
+  --hover: rgba(40, 36, 32, 0.04);
+  --press: rgba(40, 36, 32, 0.08);
+  --line: #e6e0d5;
+  --line-strong: #d6cec1;
+  --text: #282420;
+  --text-2: #665d52;
+  --text-3: #71675b;
+  --accent: #7356a6;
+  --accent-hover: #664a98;
+  --accent-2: #8466b5;
+  --accent-text: #664a98;
+  --accent-soft: rgba(132, 102, 181, 0.1);
+  --accent-soft-2: rgba(132, 102, 181, 0.18);
+  --on-accent: #ffffff;
+  --focus: #7356a6;
+  --selected-bg: #fcfaf6;
+  --success: #2f7a4b;
+  --success-soft: rgba(47, 122, 75, 0.09);
+  --warn: #94590c;
+  --warn-soft: rgba(196, 128, 32, 0.12);
+  --error: #b23a32;
+  --error-soft: rgba(178, 58, 50, 0.08);
+  --info: #2f62a0;
+  --info-soft: rgba(47, 98, 160, 0.08);
+  --neutral-soft: rgba(102, 93, 82, 0.08);
+  --disabled: 0.45;
+  --scrim: rgba(40, 36, 32, 0.32);
+  --media-bg: #14120f;
+  --bar-bg: #ebe7df;
+  --panel-border: #dfd9ce;
+  --panel-shadow: 0 1px 1px rgba(60, 48, 30, 0.04), 0 4px 14px rgba(60, 48, 30, 0.04);
+  --panel-highlight: inset 0 0 #0000;
+  --raised-shadow: 0 0 0 1px #dfd9ce, 0 16px 40px rgba(60, 48, 30, 0.12);
+  --shadow-sheet: 0 -8px 30px rgba(60, 48, 30, 0.14);
+  --shadow-pop: 0 10px 30px rgba(60, 48, 30, 0.14);
+  --toast-bg: #282420;
+  --toast-text: #f2ede5;
+  --skeleton-a: rgba(40, 36, 32, 0.045);
+  --skeleton-b: rgba(40, 36, 32, 0.085);
+  --chrome-top: #f1eee8;
+  --chrome-bottom: #ebe7df;
+}
+
+[data-family="studio"][data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #191816;
+  --app-bg-image: none;
+  --nav-bg: #1d1c19;
+  --surface: #252320;
+  --panel-bg: #232120;
+  --surface-2: #2b2925;
+  --surface-3: #36332e;
+  --surface-raised: #302d29;
+  --overlay: #302d29;
+  --hover: rgba(242, 237, 229, 0.045);
+  --press: rgba(242, 237, 229, 0.09);
+  --line: #34312c;
+  --line-strong: #46423b;
+  --text: #f2ede5;
+  --text-2: #b3aa9e;
+  --text-3: #9d9488;
+  --accent: #7a5cb4;
+  --accent-hover: #8769c0;
+  --accent-2: #c1a9e8;
+  --accent-text: #cdb8ef;
+  --accent-soft: rgba(193, 169, 232, 0.11);
+  --accent-soft-2: rgba(193, 169, 232, 0.19);
+  --on-accent: #ffffff;
+  --focus: #c1a9e8;
+  --selected-bg: #2b2925;
+  --success: #7fd4a0;
+  --success-soft: rgba(127, 212, 160, 0.1);
+  --warn: #f0c06a;
+  --warn-soft: rgba(240, 192, 106, 0.11);
+  --error: #f39a8f;
+  --error-soft: rgba(243, 154, 143, 0.11);
+  --info: #8fbcf2;
+  --info-soft: rgba(143, 188, 242, 0.1);
+  --neutral-soft: rgba(179, 170, 158, 0.1);
+  --disabled: 0.45;
+  --scrim: rgba(10, 9, 8, 0.6);
+  --media-bg: #0c0b0a;
+  --bar-bg: #1d1c19;
+  --panel-border: #403b35;
+  --panel-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
+  --panel-highlight: inset 0 0 #0000;
+  --raised-shadow: 0 0 0 1px #403b35, 0 18px 44px rgba(0, 0, 0, 0.5);
+  --shadow-sheet: 0 -10px 40px rgba(0, 0, 0, 0.45);
+  --shadow-pop: 0 12px 32px rgba(0, 0, 0, 0.45);
+  --toast-bg: #36332e;
+  --toast-text: #f2ede5;
+  --skeleton-a: rgba(242, 237, 229, 0.04);
+  --skeleton-b: rgba(242, 237, 229, 0.08);
+  --chrome-top: #191816;
+  --chrome-bottom: #1d1c19;
+}
+
+/* Glacier material degrades to solid panels where backdrop blur is missing. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  [data-family="glacier"] {
+    --bar-blur: none;
+  }
+  [data-family="glacier"][data-theme="light"] {
+    --bar-bg: #e6f0f5;
+  }
+  [data-family="glacier"][data-theme="dark"] {
+    --bar-bg: #132232;
+  }
+}

@@ -207,7 +207,10 @@ export interface EventItem {
 
 export interface UiSettings {
   interface_mode: "classic" | "miniapp";
+  /** Colour mode (V2: "theme"). */
   theme: "system" | "dark" | "light";
+  /** Visual identity (V2.5). */
+  theme_family: "obsidian" | "glacier" | "studio";
   reduced_motion: boolean;
   library_view: "grid" | "list";
   timezone: string;
@@ -298,6 +301,7 @@ export interface SettingsData {
     card_cleanup_hours: Option<number>[];
     interface_mode: Option<string>[];
     theme: Option<string>[];
+    theme_family: Option<string>[];
     library_view: Option<string>[];
     video_save_method: Option<string>[];
     timezone: string[];
