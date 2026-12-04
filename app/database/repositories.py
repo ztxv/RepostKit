@@ -11,7 +11,10 @@ from typing import Any
 from app.database.db import Database, Tx
 from app.database.models import (
     ACTIVE_JOB_STATUSES,
+    CANCELABLE_SCHEDULE_STATUSES,
     OPEN_PUBLICATION_STATUSES,
+    OPEN_SCHEDULE_STATUSES,
+    RUNNING_PUBLICATION_STATUSES,
     CaptionPreset,
     ChatMessage,
     Event,
@@ -22,6 +25,8 @@ from app.database.models import (
     MediaStatus,
     Publication,
     PublicationStatus,
+    PublishSchedule,
+    ScheduleStatus,
     check_transition,
 )
 from app.utils.timeutil import now_iso, to_iso
@@ -64,6 +69,20 @@ _MEDIA_COLUMNS = {
 
 class NotFound(Exception):
     pass
+
+
+_OPEN_SCHED = tuple(sorted(s.value for s in OPEN_SCHEDULE_STATUSES))
+_CANCELABLE_SCHED = tuple(sorted(s.value for s in CANCELABLE_SCHEDULE_STATUSES))
+_OPEN_PUB_ALL = tuple(sorted(s.value for s in OPEN_PUBLICATION_STATUSES))
+_RUNNING_PUB = tuple(sorted(s.value for s in RUNNING_PUBLICATION_STATUSES))
+# SQL condition: the media row (``id``) has no open schedule and no open publication.
+_NOT_PROTECTED = (
+    "id NOT IN (SELECT media_id FROM publish_schedules WHERE status IN ("
+    + ",".join("?" for _ in _OPEN_SCHED)
+    + ")) AND id NOT IN (SELECT media_id FROM publications WHERE status IN ("
+    + ",".join("?" for _ in _OPEN_PUB_ALL)
+    + "))"
+)
 
 
 def _placeholders(values: Iterable[Any]) -> str:
@@ -286,6 +305,15 @@ class MediaRepository:
             if current == MediaStatus.QUEUED:
                 await self._leave_queue(tx, item)
                 values.update(queue_position=None, scheduled_at=None, reminded_at=None)
+                # V2.4: an automatic schedule only lives in the queue. Leaving the queue
+                # cancels it (the video and its caption are kept); one that is already
+                # publishing is left to finish.
+                await tx.execute(
+                    "UPDATE publish_schedules SET status = 'CANCELED', cancel_reason = ?, "
+                    "updated_at = ?, finished_at = ? WHERE media_id = ? "
+                    f"AND status IN ({_placeholders(_CANCELABLE_SCHED)})",
+                    (f"left_queue:{target.value}", now, now, media_id, *_CANCELABLE_SCHED),
+                )
             if target == MediaStatus.QUEUED:
                 row = await tx.fetchone(
                     "SELECT COALESCE(MAX(queue_position), 0) FROM media_items "
@@ -311,8 +339,9 @@ class MediaRepository:
         eligible = list(eligible)
         cur = await self.db.execute(
             f"UPDATE media_items SET status = 'DISCARDED', discarded_reason = 'retention', "
-            f"updated_at = ? WHERE id = ? AND saved = 0 AND status IN ({_placeholders(eligible)})",
-            (now_iso(), media_id, *eligible),
+            f"updated_at = ? WHERE id = ? AND saved = 0 AND status IN ({_placeholders(eligible)}) "
+            f"AND {_NOT_PROTECTED}",
+            (now_iso(), media_id, *eligible, *_OPEN_SCHED, *_OPEN_PUB_ALL),
         )
         return cur.rowcount == 1
 
@@ -396,10 +425,12 @@ class MediaRepository:
         self, older_than: datetime, statuses: Iterable[str]
     ) -> list[MediaItem]:
         statuses = list(statuses)
+        # V2.4: videos with an open automatic schedule or publication are never eligible.
         rows = await self.db.fetchall(
             f"SELECT * FROM media_items WHERE saved = 0 AND files_deleted = 0 "
-            f"AND status IN ({_placeholders(statuses)}) AND created_at < ? ORDER BY created_at",
-            (*statuses, to_iso(older_than)),
+            f"AND status IN ({_placeholders(statuses)}) AND created_at < ? "
+            f"AND {_NOT_PROTECTED} ORDER BY created_at",
+            (*statuses, to_iso(older_than), *_OPEN_SCHED, *_OPEN_PUB_ALL),
         )
         return [MediaItem.from_row(r) for r in rows]
 
@@ -430,11 +461,14 @@ class JobRepository:
         source_id: str | None,
         chat_id: int | None,
         force: bool = False,
+        auto_publish: dict[str, Any] | None = None,
     ) -> Job:
+        """``auto_publish`` (V2.4) persists the automation decision made when the link was
+        accepted; ``None`` means the video is collected for manual review only."""
         now = now_iso()
         cur = await self.db.execute(
             "INSERT INTO jobs (url, canonical_url, platform, source_id, status, force, chat_id, "
-            "created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
+            "created_at, updated_at, auto_publish) VALUES (?,?,?,?,?,?,?,?,?,?)",
             (
                 url,
                 canonical_url,
@@ -445,6 +479,7 @@ class JobRepository:
                 chat_id,
                 now,
                 now,
+                json.dumps(auto_publish) if auto_publish else None,
             ),
         )
         return await self.require(int(cur.lastrowid))  # type: ignore[arg-type]
@@ -752,6 +787,19 @@ class OpenPublicationExists(Exception):
         self.existing = existing
 
 
+class AccountBusy(Exception):
+    """Another video is being published to the same account right now (V2.4)."""
+
+    def __init__(self, running: Publication) -> None:
+        super().__init__("another publication to this account is in progress")
+        self.running = running
+
+
+class ScheduleSuperseded(Exception):
+    """The automatic schedule changed (canceled, paused, published manually) before its
+    publication could be created; nothing was started (V2.4)."""
+
+
 class PublicationRepository:
     """Instagram (and future) publications. Each row is one publish attempt of one video."""
 
@@ -777,32 +825,77 @@ class PublicationRepository:
         account_id: str | None = None,
         account_name: str | None = None,
         chat_id: int | None = None,
+        schedule_id: int | None = None,
     ) -> Publication:
-        """Insert a PREPARING row. Raises OpenPublicationExists if one is already open.
+        """Insert a PREPARING row, atomically with the V2.4 safeguards:
 
-        The partial unique index ``idx_publications_one_open`` makes this check atomic even
-        when two button presses race each other.
+        * ``OpenPublicationExists`` if the video already has an open publication. The
+          partial unique index ``idx_publications_one_open`` makes this atomic even when
+          two button presses race each other.
+        * ``AccountBusy`` if another video is being published to the same account: manual
+          and automatic publications never run concurrently on one account.
+        * With ``schedule_id`` (an automatic publication) the schedule must still be
+          CLAIMED, else ``ScheduleSuperseded``; it becomes PUBLISHING in the same
+          transaction. Without it (a manual publication) any pending automatic schedule
+          of the video is canceled in the same transaction, so it can't publish again.
         """
         now = now_iso()
+        origin = "auto" if schedule_id is not None else "manual"
         try:
-            cur = await self.db.execute(
-                "INSERT INTO publications (media_id, target, account_id, account_name, status, "
-                "caption, chat_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
-                (
-                    media_id,
-                    target,
-                    account_id,
-                    account_name,
-                    PublicationStatus.PREPARING.value,
-                    caption,
-                    chat_id,
-                    now,
-                    now,
-                ),
-            )
+            async with self.db.transaction() as tx:
+                row = await tx.fetchone(
+                    "SELECT * FROM publications WHERE target = ? "
+                    "AND COALESCE(account_id, '') = COALESCE(?, '') "
+                    f"AND status IN ({_placeholders(_RUNNING_PUB)}) AND media_id != ? "
+                    "ORDER BY id LIMIT 1",
+                    (target, account_id, *_RUNNING_PUB, media_id),
+                )
+                if row is not None:
+                    raise AccountBusy(Publication.from_row(row))
+                if schedule_id is not None:
+                    claimed = await tx.execute(
+                        "UPDATE publish_schedules SET status = 'PUBLISHING', updated_at = ? "
+                        "WHERE id = ? AND media_id = ? AND status = 'CLAIMED'",
+                        (now, schedule_id, media_id),
+                    )
+                    if claimed.rowcount != 1:
+                        raise ScheduleSuperseded
+                cur = await tx.execute(
+                    "INSERT INTO publications (media_id, target, account_id, account_name, "
+                    "status, caption, chat_id, created_at, updated_at, origin, schedule_id) "
+                    "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                    (
+                        media_id,
+                        target,
+                        account_id,
+                        account_name,
+                        PublicationStatus.PREPARING.value,
+                        caption,
+                        chat_id,
+                        now,
+                        now,
+                        origin,
+                        schedule_id,
+                    ),
+                )
+                pub_id = int(cur.lastrowid)  # type: ignore[arg-type]
+                if schedule_id is not None:
+                    await tx.execute(
+                        "UPDATE publish_schedules SET publication_id = ? WHERE id = ?",
+                        (pub_id, schedule_id),
+                    )
+                else:
+                    states = (*_CANCELABLE_SCHED, ScheduleStatus.CLAIMED.value)
+                    await tx.execute(
+                        "UPDATE publish_schedules SET status = 'CANCELED', "
+                        "cancel_reason = 'published_manually', updated_at = ?, finished_at = ? "
+                        "WHERE media_id = ? AND target = ? "
+                        f"AND status IN ({_placeholders(states)})",
+                        (now, now, media_id, target, *states),
+                    )
         except sqlite3.IntegrityError:
             raise OpenPublicationExists(await self.open_for(media_id, target)) from None
-        return await self.require(int(cur.lastrowid))  # type: ignore[arg-type]
+        return await self.require(pub_id)
 
     async def update(self, pub_id: int, **values: Any) -> Publication:
         if "status" in values:
@@ -889,6 +982,30 @@ class PublicationRepository:
             )
             or 0
         )
+
+    async def running(self, target: str = "instagram") -> list[Publication]:
+        """Publications still working in this process (not UNCERTAIN)."""
+        rows = await self.db.fetchall(
+            f"SELECT * FROM publications WHERE target = ? AND status IN "
+            f"({_placeholders(_RUNNING_PUB)}) ORDER BY id",
+            (target, *_RUNNING_PUB),
+        )
+        return [Publication.from_row(r) for r in rows]
+
+    async def last_activity_at(self, target: str = "instagram") -> str | None:
+        """When RepostKit last published (or started publishing) to ``target``, manual or
+        automatic. Failed attempts posted nothing and are ignored. Used for post spacing."""
+        return await self.db.scalar(
+            "SELECT MAX(COALESCE(published_at, publish_requested_at, created_at)) "
+            "FROM publications WHERE target = ? AND status != 'FAILED'",
+            (target,),
+        )
+
+    async def last_auto(self) -> Publication | None:
+        row = await self.db.fetchone(
+            "SELECT * FROM publications WHERE origin = 'auto' ORDER BY id DESC LIMIT 1"
+        )
+        return Publication.from_row(row) if row else None
 
     async def last_published(self) -> Publication | None:
         row = await self.db.fetchone(
@@ -993,3 +1110,224 @@ class ChatMessageRepository:
     async def prune(self, older_than: datetime) -> None:
         """Forget rows Telegram no longer lets a bot delete anyway (older than 48 h)."""
         await self.db.execute("DELETE FROM chat_messages WHERE sent_at < ?", (to_iso(older_than),))
+
+
+class ScheduleExists(Exception):
+    """The video already has an open automatic schedule (V2.4)."""
+
+    def __init__(self, existing: PublishSchedule | None) -> None:
+        super().__init__("this video already has an automatic publication schedule")
+        self.existing = existing
+
+
+class ScheduleRepository:
+    """Automatic publication schedules (V2.4). Every state change is compare-and-set."""
+
+    def __init__(self, db: Database) -> None:
+        self.db = db
+
+    async def get(self, schedule_id: int) -> PublishSchedule | None:
+        row = await self.db.fetchone("SELECT * FROM publish_schedules WHERE id = ?", (schedule_id,))
+        return PublishSchedule.from_row(row) if row else None
+
+    async def require(self, schedule_id: int) -> PublishSchedule:
+        sched = await self.get(schedule_id)
+        if sched is None:
+            raise NotFound(f"schedule {schedule_id} not found")
+        return sched
+
+    async def open_for(self, media_id: int, target: str = "instagram") -> PublishSchedule | None:
+        row = await self.db.fetchone(
+            "SELECT * FROM publish_schedules WHERE media_id = ? AND target = ? "
+            f"AND status IN ({_placeholders(_OPEN_SCHED)}) ORDER BY id DESC LIMIT 1",
+            (media_id, target, *_OPEN_SCHED),
+        )
+        return PublishSchedule.from_row(row) if row else None
+
+    async def latest_for(self, media_id: int, target: str = "instagram") -> PublishSchedule | None:
+        row = await self.db.fetchone(
+            "SELECT * FROM publish_schedules WHERE media_id = ? AND target = ? "
+            "ORDER BY id DESC LIMIT 1",
+            (media_id, target),
+        )
+        return PublishSchedule.from_row(row) if row else None
+
+    async def open_by_media(self, media_ids: Iterable[int]) -> dict[int, PublishSchedule]:
+        ids = list(media_ids)
+        if not ids:
+            return {}
+        rows = await self.db.fetchall(
+            f"SELECT * FROM publish_schedules WHERE media_id IN ({_placeholders(ids)}) "
+            f"AND status IN ({_placeholders(_OPEN_SCHED)}) ORDER BY id",
+            (*ids, *_OPEN_SCHED),
+        )
+        return {int(r["media_id"]): PublishSchedule.from_row(r) for r in rows}
+
+    async def create(
+        self,
+        media_id: int,
+        *,
+        origin: str,
+        scheduled_at: datetime,
+        requested_at: datetime | None = None,
+        account_id: str | None,
+        account_name: str | None,
+        caption_source: str | None,
+        job_id: int | None = None,
+        status: ScheduleStatus = ScheduleStatus.SCHEDULED,
+        hold_reason: str | None = None,
+        target: str = "instagram",
+    ) -> PublishSchedule:
+        """Insert a schedule. Raises ScheduleExists if the video already has an open one.
+
+        The video must be QUEUED (checked in the same transaction)."""
+        now = now_iso()
+        try:
+            async with self.db.transaction() as tx:
+                row = await tx.fetchone("SELECT status FROM media_items WHERE id = ?", (media_id,))
+                if row is None:
+                    raise NotFound(f"media item {media_id} not found")
+                if row[0] != MediaStatus.QUEUED.value:
+                    raise ValueError("only queued videos can be scheduled for publication")
+                cur = await tx.execute(
+                    "INSERT INTO publish_schedules (media_id, target, account_id, account_name, "
+                    "origin, status, scheduled_at, requested_at, caption_source, authorized_at, "
+                    "job_id, hold_reason, created_at, updated_at) "
+                    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (
+                        media_id,
+                        target,
+                        account_id,
+                        account_name,
+                        origin,
+                        ScheduleStatus(status).value,
+                        to_iso(scheduled_at),
+                        to_iso(requested_at or scheduled_at),
+                        caption_source,
+                        now,
+                        job_id,
+                        hold_reason,
+                        now,
+                        now,
+                    ),
+                )
+        except sqlite3.IntegrityError:
+            raise ScheduleExists(await self.open_for(media_id, target)) from None
+        return await self.require(int(cur.lastrowid))  # type: ignore[arg-type]
+
+    async def transition(
+        self,
+        schedule_id: int,
+        expected: Iterable[str],
+        target: ScheduleStatus,
+        **values: Any,
+    ) -> PublishSchedule | None:
+        """Compare-and-set on status. Returns the updated row, or None if it changed first."""
+        expected = [ScheduleStatus(e).value for e in expected]
+        now = now_iso()
+        values["status"] = target.value
+        values["updated_at"] = now
+        if target in (ScheduleStatus.PUBLISHED, ScheduleStatus.CANCELED):
+            values.setdefault("finished_at", now)
+        sets = ",".join(f"{k} = ?" for k in values)
+        cur = await self.db.execute(
+            f"UPDATE publish_schedules SET {sets} WHERE id = ? "
+            f"AND status IN ({_placeholders(expected)})",
+            (*values.values(), schedule_id, *expected),
+        )
+        return await self.get(schedule_id) if cur.rowcount == 1 else None
+
+    async def update_if(
+        self, schedule_id: int, expected: Iterable[str], **values: Any
+    ) -> PublishSchedule | None:
+        """Change fields (not the status) only while the status is one of ``expected``."""
+        expected = [ScheduleStatus(e).value for e in expected]
+        values["updated_at"] = now_iso()
+        sets = ",".join(f"{k} = ?" for k in values)
+        cur = await self.db.execute(
+            f"UPDATE publish_schedules SET {sets} WHERE id = ? "
+            f"AND status IN ({_placeholders(expected)})",
+            (*values.values(), schedule_id, *expected),
+        )
+        return await self.get(schedule_id) if cur.rowcount == 1 else None
+
+    async def claim(self, schedule_id: int, now: datetime) -> PublishSchedule | None:
+        """Atomically take a due schedule for execution. Only one caller can ever win."""
+        cur = await self.db.execute(
+            "UPDATE publish_schedules SET status = 'CLAIMED', claimed_at = ?, updated_at = ? "
+            "WHERE id = ? AND status = 'SCHEDULED' AND scheduled_at <= ?",
+            (to_iso(now), to_iso(now), schedule_id, to_iso(now)),
+        )
+        return await self.get(schedule_id) if cur.rowcount == 1 else None
+
+    async def claim_upcoming_notice(self, schedule_id: int, now: datetime) -> bool:
+        cur = await self.db.execute(
+            "UPDATE publish_schedules SET notified_upcoming_at = ? "
+            "WHERE id = ? AND status = 'SCHEDULED' AND notified_upcoming_at IS NULL",
+            (to_iso(now), schedule_id),
+        )
+        return cur.rowcount == 1
+
+    async def list_by_status(
+        self, statuses: Iterable[str], limit: int = 500, *, due_before: datetime | None = None
+    ) -> list[PublishSchedule]:
+        statuses = [ScheduleStatus(s).value for s in statuses]
+        sql = f"SELECT * FROM publish_schedules WHERE status IN ({_placeholders(statuses)})"
+        params: list[Any] = list(statuses)
+        if due_before is not None:
+            sql += " AND scheduled_at <= ?"
+            params.append(to_iso(due_before))
+        rows = await self.db.fetchall(sql + " ORDER BY scheduled_at, id LIMIT ?", (*params, limit))
+        return [PublishSchedule.from_row(r) for r in rows]
+
+    async def list_open(self, limit: int = 500) -> list[PublishSchedule]:
+        return await self.list_by_status(_OPEN_SCHED, limit)
+
+    async def count_by_status(self, statuses: Iterable[str]) -> int:
+        statuses = [ScheduleStatus(s).value for s in statuses]
+        return int(
+            await self.db.scalar(
+                "SELECT COUNT(*) FROM publish_schedules "
+                f"WHERE status IN ({_placeholders(statuses)})",
+                statuses,
+            )
+            or 0
+        )
+
+    async def next_scheduled(self) -> PublishSchedule | None:
+        row = await self.db.fetchone(
+            "SELECT * FROM publish_schedules WHERE status = 'SCHEDULED' "
+            "ORDER BY scheduled_at, id LIMIT 1"
+        )
+        return PublishSchedule.from_row(row) if row else None
+
+    async def last_slot(self, target: str = "instagram") -> str | None:
+        """The latest time an automatic publication is already planned for (post spacing)."""
+        return await self.db.scalar(
+            "SELECT MAX(scheduled_at) FROM publish_schedules WHERE target = ? "
+            "AND status IN ('SCHEDULED', 'PAUSED', 'CLAIMED', 'PUBLISHING')",
+            (target,),
+        )
+
+    async def cancel_for_media(self, media_id: int, reason: str, target: str = "instagram") -> int:
+        now = now_iso()
+        cur = await self.db.execute(
+            "UPDATE publish_schedules SET status = 'CANCELED', cancel_reason = ?, "
+            "updated_at = ?, finished_at = ? WHERE media_id = ? AND target = ? "
+            f"AND status IN ({_placeholders(_CANCELABLE_SCHED)})",
+            (reason, now, now, media_id, target, *_CANCELABLE_SCHED),
+        )
+        return int(cur.rowcount or 0)
+
+    async def cancel_pending(self, reason: str, origins: Iterable[str]) -> int:
+        """Cancel every not-yet-started schedule created by the given origins."""
+        origins = list(origins)
+        states = ("SCHEDULED", "PAUSED", "HELD")
+        now = now_iso()
+        cur = await self.db.execute(
+            "UPDATE publish_schedules SET status = 'CANCELED', cancel_reason = ?, "
+            f"updated_at = ?, finished_at = ? WHERE status IN ({_placeholders(states)}) "
+            f"AND origin IN ({_placeholders(origins)})",
+            (reason, now, now, *states, *origins),
+        )
+        return int(cur.rowcount or 0)

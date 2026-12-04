@@ -14,6 +14,8 @@ Acquisition and content are tracked separately:
           ↓              └──┘       ↓
        REJECTED ───────────────→ DISCARDED (files deleted, terminal)
 
+V2.4 adds QUEUED → PENDING_REVIEW ("Return to manual review").
+
 ``saved`` is an independent flag (a "keep" marker that protects files from retention cleanup).
 """
 
@@ -66,7 +68,13 @@ MEDIA_TRANSITIONS: dict[MediaStatus, frozenset[MediaStatus]] = {
         {MediaStatus.QUEUED, MediaStatus.MARKED_PUBLISHED, MediaStatus.DISCARDED}
     ),
     MediaStatus.QUEUED: frozenset(
-        {MediaStatus.APPROVED, MediaStatus.MARKED_PUBLISHED, MediaStatus.DISCARDED}
+        {
+            MediaStatus.APPROVED,
+            MediaStatus.MARKED_PUBLISHED,
+            MediaStatus.DISCARDED,
+            # V2.4 "Return to manual review" (e.g. for a video enrolled automatically).
+            MediaStatus.PENDING_REVIEW,
+        }
     ),
     MediaStatus.MARKED_PUBLISHED: frozenset({MediaStatus.APPROVED, MediaStatus.DISCARDED}),
     MediaStatus.REJECTED: frozenset({MediaStatus.PENDING_REVIEW, MediaStatus.DISCARDED}),
@@ -172,6 +180,7 @@ class Job:
     created_at: str
     updated_at: str
     finished_at: str | None
+    auto_publish: str | None = None  # V2.4: JSON enrollment decided when the link was accepted
 
     @classmethod
     def from_row(cls, row) -> Job:
@@ -260,6 +269,9 @@ class Publication:
     created_at: str
     updated_at: str
     finished_at: str | None
+    origin: str = "manual"  # V2.4: "manual" (a person tapped Publish) or "auto" (scheduler)
+    schedule_id: int | None = None  # V2.4: the automatic schedule that started it
+    error_kind: str | None = None  # V2.4: GraphError kind of a failure (auth, rate, network…)
 
     @classmethod
     def from_row(cls, row) -> Publication:
@@ -272,6 +284,88 @@ class Publication:
     @property
     def is_open(self) -> bool:
         return self.pub_status in OPEN_PUBLICATION_STATUSES
+
+
+class ScheduleStatus(StrEnum):
+    """Automatic publication schedules (V2.4)::
+
+        SCHEDULED ──(due, claimed)──→ CLAIMED ──(publication created)──→ PUBLISHING
+           ↕ PAUSED                      ↓ (nothing sent)                  ↓
+           ↓ HELD (needs attention)   SCHEDULED                 PUBLISHED / FAILED / UNCERTAIN
+        CANCELED (from any open state except CLAIMED/PUBLISHING)
+
+    CLAIMED is short-lived: the scheduler owns the row while it creates the publication.
+    """
+
+    SCHEDULED = "SCHEDULED"
+    PAUSED = "PAUSED"
+    CLAIMED = "CLAIMED"
+    PUBLISHING = "PUBLISHING"
+    PUBLISHED = "PUBLISHED"
+    FAILED = "FAILED"
+    HELD = "HELD"
+    UNCERTAIN = "UNCERTAIN"
+    CANCELED = "CANCELED"
+
+
+OPEN_SCHEDULE_STATUSES = frozenset(
+    {
+        ScheduleStatus.SCHEDULED,
+        ScheduleStatus.PAUSED,
+        ScheduleStatus.CLAIMED,
+        ScheduleStatus.PUBLISHING,
+        ScheduleStatus.HELD,
+        ScheduleStatus.UNCERTAIN,
+        ScheduleStatus.FAILED,
+    }
+)
+# Open schedules nothing is running for: the owner (or a queue change) may cancel these.
+CANCELABLE_SCHEDULE_STATUSES = frozenset(
+    {ScheduleStatus.SCHEDULED, ScheduleStatus.PAUSED, ScheduleStatus.HELD, ScheduleStatus.FAILED}
+)
+
+
+@dataclass
+class PublishSchedule:
+    id: int
+    media_id: int
+    target: str
+    account_id: str | None
+    account_name: str | None
+    origin: str  # "instant" | "delayed" | "individual"
+    status: str
+    scheduled_at: str
+    requested_at: str | None
+    caption_source: str | None
+    authorized_at: str
+    job_id: int | None
+    publication_id: int | None
+    attempts: int
+    due_seen_at: str | None
+    claimed_at: str | None
+    notified_upcoming_at: str | None
+    hold_reason: str | None
+    last_error: str | None
+    cancel_reason: str | None
+    created_at: str
+    updated_at: str
+    finished_at: str | None
+
+    @classmethod
+    def from_row(cls, row) -> PublishSchedule:
+        return _from_row(cls, row)
+
+    @property
+    def sched_status(self) -> ScheduleStatus:
+        return ScheduleStatus(self.status)
+
+    @property
+    def is_open(self) -> bool:
+        return self.sched_status in OPEN_SCHEDULE_STATUSES
+
+    @property
+    def when(self) -> datetime:
+        return from_iso(self.scheduled_at)  # type: ignore[return-value]
 
 
 @dataclass

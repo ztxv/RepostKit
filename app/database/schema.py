@@ -162,6 +162,46 @@ MIGRATIONS: list[str] = [
     """
     ALTER TABLE media_items ADD COLUMN community TEXT;
     """,
+    # 4 — V2.4: publishing automation. Additive only: existing rows keep their values
+    # (publications default to origin 'manual'; jobs default to no automatic enrollment).
+    """
+    ALTER TABLE jobs ADD COLUMN auto_publish TEXT;
+    ALTER TABLE publications ADD COLUMN origin TEXT NOT NULL DEFAULT 'manual';
+    ALTER TABLE publications ADD COLUMN schedule_id INTEGER;
+    ALTER TABLE publications ADD COLUMN error_kind TEXT;
+
+    CREATE TABLE publish_schedules (
+        id                   INTEGER PRIMARY KEY,
+        media_id             INTEGER NOT NULL REFERENCES media_items(id),
+        target               TEXT NOT NULL DEFAULT 'instagram',
+        account_id           TEXT,
+        account_name         TEXT,
+        origin               TEXT NOT NULL,
+        status               TEXT NOT NULL,
+        scheduled_at         TEXT NOT NULL,
+        requested_at         TEXT,
+        caption_source       TEXT,
+        authorized_at        TEXT NOT NULL,
+        job_id               INTEGER,
+        publication_id       INTEGER REFERENCES publications(id),
+        attempts             INTEGER NOT NULL DEFAULT 0,
+        due_seen_at          TEXT,
+        claimed_at           TEXT,
+        notified_upcoming_at TEXT,
+        hold_reason          TEXT,
+        last_error           TEXT,
+        cancel_reason        TEXT,
+        created_at           TEXT NOT NULL,
+        updated_at           TEXT NOT NULL,
+        finished_at          TEXT
+    );
+    CREATE INDEX idx_schedules_due ON publish_schedules(status, scheduled_at);
+    CREATE INDEX idx_schedules_media ON publish_schedules(media_id, id);
+    -- At most one open automatic schedule per video and destination.
+    CREATE UNIQUE INDEX idx_schedules_one_open ON publish_schedules(media_id, target)
+        WHERE status IN ('SCHEDULED', 'PAUSED', 'CLAIMED', 'PUBLISHING', 'HELD', 'UNCERTAIN',
+                         'FAILED');
+    """,
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)
